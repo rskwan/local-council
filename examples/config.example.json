@@ -5,7 +5,7 @@
     "claude",
     "codex",
     "deepseek",
-    "grok"
+    "kimi"
   ],
   "default_synthesizer": "claude",
   "aliases": {

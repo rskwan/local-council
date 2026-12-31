@@ -188,7 +188,7 @@ def build_config_payload() -> dict[str, object]:
     presets = {
         "default": {"label": f"Default ({len(defaults)})", "models": defaults},
         "3": {"label": "3 Local CLIs", "models": list(council_mod.PRESETS["3"])},
-        "5": {"label": "5 (+DeepSeek, Grok)", "models": list(council_mod.PRESETS["5"])},
+        "5": {"label": "5 (+DeepSeek, Kimi)", "models": list(council_mod.PRESETS["5"])},
         "pack": {"label": "Big Pack (+GLM, Kimi)", "models": ["agy", "claude", "codex", "glm", "kimi"]},
         "jp": {"label": "Japanese (+Qwen, Kimi)", "models": ["agy", "claude", "codex", "qwen", "kimi"]},
         "jp_zdr": {"label": "Japanese ZDR (+Qwen3.8, Kimi)", "models": ["agy", "claude", "codex", "qwen-zdr", "kimi"]},
@@ -787,7 +787,7 @@ UI_HTML = """<!doctype html>
       <div class="guide-presets">
         <strong>Presets:</strong>
         <strong>3 Local CLIs</strong> ($0 API, works with <code>--workspace</code>) ·
-        <strong>5 (+DeepSeek, Grok)</strong> (broadest US/non-US pushback) ·
+        <strong>5 (+DeepSeek, Kimi)</strong> (strong budget 5-model mix, ZDR-compatible) ·
         <strong>Big Pack (+GLM, Kimi)</strong> (cheap large-doc audits &amp; budget ZDR Japanese) ·
         <strong>Japanese (+Qwen, Kimi)</strong> (Japanese nuance, keigo &amp; formal writing — non-ZDR) ·
         <strong>Japanese ZDR (+Qwen3.8, Kimi)</strong> (strongest ZDR Japanese nuance &amp; keigo; pricier) ·

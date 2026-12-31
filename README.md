@@ -30,8 +30,8 @@ Adds an anonymized peer-review round between Stage 1 and synthesis where each mo
 - **Local CLIs + OpenRouter:** `agy`, `claude`, `codex`, plus OpenRouter aliases (`deepseek`, `grok`, `kimi`, `qwen`, `qwen-zdr`, `glm`, `mistral`) and arbitrary `or:<provider/model>` slugs.
 - **Named Presets:**
   - `--preset 3` — `agy,claude,codex` (local CLIs only, $0 extra API cost)
-  - `--preset 5` — `agy,claude,codex,deepseek,grok`
-  - `--preset fast` — `agy,claude,deepseek,grok,kimi` (skips Codex for faster runs)
+  - `--preset 5` — `agy,claude,codex,deepseek,kimi`
+  - `--preset fast` — `agy,claude,deepseek,kimi,mistral` (skips Codex for faster runs)
   - `--preset asia` — `agy,claude,codex,deepseek,qwen`
   - `--preset jp-zdr` — `agy,claude,codex,qwen-zdr,kimi` (ZDR-compatible Japanese preset)
 - **General Q&A or Read-Only Workspace Inspection:** General Q&A by default (isolated temp `cwd`); pass `--workspace` / `--dir <path>` for read-only repo inspection, or `-c <file>` to attach specific context files inline (works with both local CLIs and OpenRouter).
@@ -144,7 +144,7 @@ Optional configuration lives in `~/.config/council/config.json` (see [`examples/
 ```json
 {
   "openrouter_api_key": "sk-or-v1-...",
-  "default_models": ["agy", "claude", "codex", "deepseek", "grok"],
+  "default_models": ["agy", "claude", "codex", "deepseek", "kimi"],
   "default_synthesizer": "claude",
   "aliases": {
     "deepseek": "deepseek/deepseek-v4.1-flash-1214",

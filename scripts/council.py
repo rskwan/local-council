@@ -16,7 +16,7 @@ Optional 3-stage LLM Council (`--peer-review`):
 Model defaults:
   - Without OPENROUTER_API_KEY: `agy,claude,codex` (3 local CLIs, $0 extra API cost).
   - With OPENROUTER_API_KEY (or ~/.config/council/config.json):
-    `agy,claude,codex,deepseek,grok` (5 models — 3 free local CLIs + 2 OpenRouter models).
+    `agy,claude,codex,deepseek,kimi` (5 models — 3 free local CLIs + 2 OpenRouter models).
   - Presets: `--preset 3`, `--preset 5`, `--preset fast`, `--preset asia`, `--preset jp-zdr`.
 
 Examples:
@@ -66,8 +66,8 @@ DEFAULT_OR_ALIASES = {
 }
 PRESETS = {
     "3": ("agy", "claude", "codex"),
-    "5": ("agy", "claude", "codex", "deepseek", "grok"),
-    "fast": ("agy", "claude", "deepseek", "grok", "kimi"),
+    "5": ("agy", "claude", "codex", "deepseek", "kimi"),
+    "fast": ("agy", "claude", "deepseek", "kimi", "mistral"),
     "asia": ("agy", "claude", "codex", "deepseek", "qwen"),
     "jp-zdr": ("agy", "claude", "codex", "qwen-zdr", "kimi"),
 }
@@ -1722,7 +1722,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--web", action="store_true", help="Allow live web search (disabled by default; uses `:online` on OpenRouter)")
     ap.add_argument(
         "--preset", choices=tuple(PRESETS.keys()), default=None,
-        help="Named model preset: 3 (agy,claude,codex), 5 (+deepseek,grok), fast (agy,claude,deepseek,grok,kimi), asia (+deepseek,qwen), jp-zdr (+qwen-zdr,kimi)",
+        help="Named model preset: 3 (agy,claude,codex), 5 (+deepseek,kimi), fast (agy,claude,deepseek,kimi,mistral), asia (+deepseek,qwen), jp-zdr (+qwen-zdr,kimi)",
     )
     ap.add_argument(
         "--models", default=None,

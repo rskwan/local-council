@@ -22,11 +22,11 @@ at `~/.local/bin/council`).
 ## Model Selection & OpenRouter
 
 - **Default without `OPENROUTER_API_KEY`:** `agy,claude,codex` (3 local CLIs, zero extra API cost).
-- **Default with `OPENROUTER_API_KEY` (or `~/.config/council/config.json`):** `agy,claude,codex,deepseek,grok` (5 models — keeps the 3 local CLIs + Chairman synthesis free of extra API charges and calls OpenRouter only for the extra models).
+- **Default with `OPENROUTER_API_KEY` (or `~/.config/council/config.json`):** `agy,claude,codex,deepseek,kimi` (5 models — keeps the 3 local CLIs + Chairman synthesis free of extra API charges and calls OpenRouter only for the extra models).
 - **Presets (`--preset`):**
   - `3` — `agy,claude,codex`
-  - `5` — `agy,claude,codex,deepseek,grok`
-  - `fast` — `agy,claude,deepseek,grok,kimi`
+  - `5` — `agy,claude,codex,deepseek,kimi`
+  - `fast` — `agy,claude,deepseek,kimi,mistral`
   - `asia` — `agy,claude,codex,deepseek,qwen`
   - `jp-zdr` — `agy,claude,codex,qwen-zdr,kimi`
 - **OpenRouter aliases:** `deepseek` (`deepseek/deepseek-v4.1-flash-1214`), `grok` (`x-ai/grok-4.7`), `kimi` (`moonshotai/kimi-k3.2-flash`), `qwen` (`qwen/qwen4-max`), `qwen-zdr` (`qwen/qwen3.8-2.4t-a95b`), `glm` (`z-ai/glm-5.3`), `mistral` (`mistralai/mistral-5-flash`), or any arbitrary OpenRouter slug via `or:<provider/model>`. Override alias slugs via `--deepseek-model` / `--grok-model` / `--mistral-model` / etc., `COUNCIL_<ALIAS>_MODEL` env vars, or `aliases` / `default_synthesizer` in `~/.config/council/config.json`.
