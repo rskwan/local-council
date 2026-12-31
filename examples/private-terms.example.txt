@@ -1,0 +1,7 @@
+# Optional list of sensitive terms checked by scripts/check_private.py.
+# Copy to ~/.config/council/private-terms.txt (chmod 600) and add one term per line.
+# Lines starting with # are ignored; matching is case-insensitive on word boundaries.
+
+# Your Name
+# Current Employer
+# Internal Project Codename

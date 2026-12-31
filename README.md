@@ -1,0 +1,180 @@
+# local-council
+
+A zero-dependency Python CLI, local web UI, and agent skill bundle for running a **multi-model LLM council** from your terminal or coding agent.
+
+Send one question in parallel to your locally authenticated coding CLIs (`agy`, `claude`, `codex`) — plus optional OpenRouter models (`deepseek`, `grok`, `kimi`, `qwen`, `qwen-zdr`, `glm`, `mistral`, or any `or:<provider/model>`) — inspect every individual answer side by side, and have an anonymized Chairman synthesize consensus, disagreements, and unique insights.
+
+## Why This Exists
+
+Single-model answers are prone to blind spots, sycophancy, and idiosyncratic framing. Multi-model patterns like **Mixture-of-Agents (MoA)** and Andrej Karpathy's **LLM Council** solve this by querying multiple models blindly and synthesizing their outputs, but existing implementations typically require separate paid API keys for every provider or rely on region-restricted plugins.
+
+`local-council` was built to:
+
+1. **Reuse local CLI subscriptions first ($0 extra API cost):** Fan out across `agy` (Gemini), `claude` (Claude Code), and `codex` (OpenAI Codex) out of the box, with Chairman synthesis also running locally.
+2. **Scale up with OpenRouter when needed:** Drop in an `OPENROUTER_API_KEY` to mix external models into the same run while keeping local CLIs and synthesis free of extra API charges.
+3. **Eliminate cross-contamination and vendor bias:** Every model runs blind in an isolated temporary directory with memory/config loading disabled (`--canary` verifies isolation), and responses are randomly shuffled and anonymized (`Response A`, `Response B`, …) before peer review and synthesis.
+4. **Stay zero-dependency and privacy-conscious:** Pure Python 3.10+ standard library (CLI, HTML report generator, and `127.0.0.1` web UI), with a strict `--no-trace` (ZDR) mode and a pre-flight PII checker (`check_private.py`).
+5. **Integrate directly into coding agents:** Ships ready-to-use `/council` skills for both **Antigravity** and **Claude Code**.
+
+## Pipeline
+
+### Default: 2-Stage Mixture-of-Agents (MoA)
+1. **Stage 1 (Parallel, Blind):** Every selected model answers the question independently.
+2. **Stage 2 (Chairman Synthesis):** Successful responses are randomly shuffled and anonymized as `Response A`, `Response B`, …; the Chairman (default: `claude`) synthesizes a unified answer covering consensus, key disagreements, and unique insights.
+
+### Optional: 3-Stage LLM Council (`--peer-review`)
+Adds an anonymized peer-review round between Stage 1 and synthesis where each model critiques and ranks the other models' responses (excluding its own) before the Chairman writes the final synthesis.
+
+## Features
+
+- **Local CLIs + OpenRouter:** `agy`, `claude`, `codex`, plus OpenRouter aliases (`deepseek`, `grok`, `kimi`, `qwen`, `qwen-zdr`, `glm`, `mistral`) and arbitrary `or:<provider/model>` slugs.
+- **Named Presets:**
+  - `--preset 3` — `agy,claude,codex` (local CLIs only, $0 extra API cost)
+  - `--preset 5` — `agy,claude,codex,deepseek,grok`
+  - `--preset fast` — `agy,claude,deepseek,grok,kimi` (skips Codex for faster runs)
+  - `--preset asia` — `agy,claude,codex,deepseek,qwen`
+  - `--preset jp-zdr` — `agy,claude,codex,qwen-zdr,kimi` (ZDR-compatible Japanese preset)
+- **General Q&A or Read-Only Workspace Inspection:** General Q&A by default (isolated temp `cwd`); pass `--workspace` / `--dir <path>` for read-only repo inspection, or `-c <file>` to attach specific context files inline (works with both local CLIs and OpenRouter).
+- **Local Web UI (`council --ui`):** Stdlib `ThreadingHTTPServer` bound strictly to `127.0.0.1:8765` with CSRF protection, preset pills, model checklist, file upload, live progress logs, in-memory viewing for `--no-trace` runs, and recent run history.
+- **Self-Contained Tabbed HTML & Markdown Reports:** Saved to `~/.local/share/council/runs/<run-id>/` (`report.html`, `report.md`, `run.json`, and per-model `.md` files).
+- **Privacy & Isolation Tools:**
+  - `--no-trace` — skips writing to disk, disables Claude/Codex telemetry, deletes the temporary `agy` conversation, and enforces OpenRouter `data_collection: "deny"` + `zdr: true` + `allow_fallbacks: false` (fails closed if no ZDR endpoint exists).
+  - `--canary` — verifies that no model loads `CLAUDE.md`, `GEMINI.md`, `AGENTS.md`, or prior user memory.
+  - `scripts/check_private.py` — scans prompts and attachments for emails, links, phone numbers, handles, issue numbers, dollar amounts, and custom terms in `~/.config/council/private-terms.txt`.
+  - `scripts/save_run.py` — imports a `--no-trace --format json` output into local run history so you can browse it in the web UI without changing provider-side retention.
+
+## Prerequisites
+
+- **Python 3.10+** (standard library only — no `pip install` needed)
+- One or more local CLIs installed and authenticated on your `PATH` (or in `~/.local/bin`):
+  - `agy` (Antigravity / Gemini)
+  - `claude` (Claude Code)
+  - `codex` (OpenAI Codex)
+- *(Optional)* An [OpenRouter](https://openrouter.ai/) API key via `OPENROUTER_API_KEY` or `~/.config/council/config.json`
+
+## Installation
+
+Clone the repository and run `./install.sh`:
+
+```bash
+git clone https://github.com/rskwan/local-council.git
+cd local-council
+./install.sh
+```
+
+By default, `./install.sh`:
+- Symlinks `~/.local/bin/council` → `scripts/council.py`
+- Symlinks `~/.local/bin/council-ui` → `scripts/council_ui.py`
+- Installs the Antigravity skill at `~/.gemini/config/skills/council/` (if `~/.gemini` exists)
+- Installs the Claude Code skill at `~/.claude/skills/council/` (if `~/.claude` exists)
+
+You can also target specific components:
+
+```bash
+./install.sh --all            # Install CLI + both Antigravity and Claude Code skills
+./install.sh --cli            # Install only ~/.local/bin/council and council-ui
+./install.sh --antigravity    # Install only the Antigravity skill
+./install.sh --claude         # Install only the Claude Code skill
+./install.sh --force          # Replace existing non-symlink files (creates .bak backups)
+```
+
+Make sure `~/.local/bin` is on your `PATH`, then verify your setup:
+
+```bash
+council --check
+```
+
+## Usage
+
+### CLI Examples
+
+```bash
+# General Q&A (uses saved defaults, or 3 local CLIs without OpenRouter, 5 with OpenRouter)
+council "Postgres JSONB vs normalized tables for user settings?"
+
+# Use a preset or explicit model list
+council --preset 3 "Compare Raft and Paxos for a small metadata store"
+council --models agy,claude,codex,deepseek,kimi "Review this architecture"
+council --models agy,claude,or:deepseek/deepseek-v4.1-flash "Quick check"
+
+# Attach specific files (works for both local CLIs and OpenRouter models)
+council -c design-doc.md -c schema.sql "Where are the failure modes in this design?"
+
+# Read-only inspection of the current workspace (best with --preset 3)
+council --workspace --preset 3 "What are the main architectural risks in this repo?"
+
+# 3-stage LLM Council with anonymized peer review + open tabbed HTML report
+council --peer-review --effort high --open "Design a multi-tenant rate limiter"
+
+# Live web search (enables :online on OpenRouter)
+council --web "Compare current pricing of S3 vs R2 vs B2"
+
+# No-trace (incognito / ZDR) mode
+council --no-trace --preset jp-zdr "Draft a polite follow-up email in Japanese"
+
+# Utility commands
+council --ui                     # Launch local web UI at http://127.0.0.1:8765
+council --check                  # Check local CLIs, OpenRouter key, and aliases
+council --or-models deepseek     # Search live OpenRouter model IDs & pricing
+council --canary                 # Verify memory/config isolation across models
+council --list                   # List recent saved runs
+council --show latest --open     # Open the latest run's tabbed HTML report
+```
+
+### Local Web UI
+
+```bash
+council --ui
+# or: council-ui 8765
+```
+
+Opens a local-only web UI (`http://127.0.0.1:8765`) where you can compose prompts, upload or reference context files, toggle models and presets, choose a Chairman synthesizer, save defaults to `~/.config/council/config.json`, watch live per-model logs, and browse past runs.
+
+### Agent Skills (Antigravity & Claude Code)
+
+Once installed via `./install.sh`, both agents automatically discover the `/council` skill:
+
+- **Antigravity:** `~/.gemini/config/skills/council/SKILL.md` (sourced from [`skills/antigravity/SKILL.md`](skills/antigravity/SKILL.md))
+- **Claude Code:** `~/.claude/skills/council/SKILL.md` (sourced from [`skills/claude/SKILL.md`](skills/claude/SKILL.md)), which includes a privacy redaction workflow using `scripts/check_private.py` and local history import via `scripts/save_run.py`.
+
+## Configuration
+
+Optional configuration lives in `~/.config/council/config.json` (see [`examples/config.example.json`](examples/config.example.json)):
+
+```json
+{
+  "openrouter_api_key": "sk-or-v1-...",
+  "default_models": ["agy", "claude", "codex", "deepseek", "grok"],
+  "default_synthesizer": "claude",
+  "aliases": {
+    "deepseek": "deepseek/deepseek-v4.1-flash-1214",
+    "grok": "x-ai/grok-4.7"
+  }
+}
+```
+
+- Set permissions to `chmod 600 ~/.config/council/config.json` if you store an API key there (or export `OPENROUTER_API_KEY` in your shell instead).
+- Override any alias per run via `--deepseek-model`, `--grok-model`, `--kimi-model`, `--qwen-model`, `--qwen-zdr-model`, `--glm-model`, `--mistral-model`, or environment variables like `COUNCIL_DEEPSEEK_MODEL`.
+- For `scripts/check_private.py`, create `~/.config/council/private-terms.txt` with one sensitive term per line (see [`examples/private-terms.example.txt`](examples/private-terms.example.txt)).
+
+## Repository Layout
+
+```text
+local-council/
+├── install.sh                      # Symlink installer for CLI + agent skills
+├── scripts/
+│   ├── council.py                  # Main CLI, MoA / LLM Council pipeline, HTML/MD reports
+│   ├── council_ui.py               # Zero-dependency local web UI (127.0.0.1)
+│   ├── check_private.py            # Pre-flight PII / redaction checker
+│   └── save_run.py                 # Save --no-trace JSON output into local run history
+├── skills/
+│   ├── antigravity/SKILL.md        # Antigravity /council skill
+│   └── claude/SKILL.md             # Claude Code /council skill
+└── examples/
+    ├── config.example.json         # Example ~/.config/council/config.json
+    └── private-terms.example.txt   # Example ~/.config/council/private-terms.txt
+```
+
+## License
+
+[MIT](LICENSE)
