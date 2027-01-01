@@ -92,14 +92,14 @@ fi
 if [[ "$INSTALL_AGY" -eq 1 ]]; then
   echo "Installing Antigravity skill into ~/.gemini/config/skills/council..."
   mkdir -p "$HOME/.gemini/config/skills/council"
-  link_path "$REPO_DIR/skills/antigravity/SKILL.md" "$HOME/.gemini/config/skills/council/SKILL.md"
+  link_path "$REPO_DIR/skills/council/SKILL.md" "$HOME/.gemini/config/skills/council/SKILL.md"
   link_path "$REPO_DIR/scripts" "$HOME/.gemini/config/skills/council/scripts"
 fi
 
 if [[ "$INSTALL_CLAUDE" -eq 1 ]]; then
   echo "Installing Claude Code skill into ~/.claude/skills/council..."
   mkdir -p "$HOME/.claude/skills/council"
-  link_path "$REPO_DIR/skills/claude/SKILL.md" "$HOME/.claude/skills/council/SKILL.md"
+  link_path "$REPO_DIR/skills/council/SKILL.md" "$HOME/.claude/skills/council/SKILL.md"
   link_path "$REPO_DIR/scripts" "$HOME/.claude/skills/council/scripts"
 fi
 

@@ -27,13 +27,14 @@ Adds an anonymized peer-review round between Stage 1 and synthesis where each mo
 
 ## Features
 
-- **Local CLIs + OpenRouter:** `agy`, `claude`, `codex`, plus OpenRouter aliases (`deepseek`, `grok`, `kimi`, `qwen`, `qwen-zdr`, `glm`, `mistral`) and arbitrary `or:<provider/model>` slugs.
-- **Named Presets:**
-  - `--preset 3` — `agy,claude,codex` (local CLIs only, $0 extra API cost)
-  - `--preset 5` — `agy,claude,codex,deepseek,kimi`
-  - `--preset fast` — `agy,claude,deepseek,kimi,mistral` (skips Codex for faster runs)
-  - `--preset asia` — `agy,claude,codex,deepseek,qwen`
-  - `--preset jp-zdr` — `agy,claude,codex,qwen-zdr,kimi` (ZDR-compatible Japanese preset)
+- **Single Source of Truth (`scripts/models.json`):** Local CLIs, OpenRouter aliases, display names, presets, effort mappings, and UI comparison metadata all live in [`scripts/models.json`](scripts/models.json) and are shared across the CLI, web UI, and agent skills. Run `council --check` to see the live list of models, presets, and aliases.
+- **Named Presets (shared between CLI `--preset` and Web UI):**
+  - `3` — local CLIs only ($0 extra API cost, works with `--workspace`)
+  - `5` — default 5-model mix (3 local CLIs + 2 OpenRouter models, ZDR-compatible)
+  - `pack` — cheap large-doc audits & budget ZDR Japanese
+  - `jp` — Japanese nuance, keigo & formal writing (non-ZDR)
+  - `jp-zdr` — ZDR-compatible flagship Japanese preset
+  - `fast` — skips Codex for faster runs
 - **General Q&A or Read-Only Workspace Inspection:** General Q&A by default (isolated temp `cwd`); pass `--workspace` / `--dir <path>` for read-only repo inspection, or `-c <file>` to attach specific context files inline (works with both local CLIs and OpenRouter).
 - **Local Web UI (`council --ui`):** Stdlib `ThreadingHTTPServer` bound strictly to `127.0.0.1:8765` with CSRF protection, preset pills, model checklist, file upload, live progress logs, in-memory viewing for `--no-trace` runs, and recent run history.
 - **Self-Contained Tabbed HTML & Markdown Reports:** Saved to `~/.local/share/council/runs/<run-id>/` (`report.html`, `report.md`, `run.json`, and per-model `.md` files).
@@ -130,12 +131,14 @@ council --ui
 
 Opens a local-only web UI (`http://127.0.0.1:8765`) where you can compose prompts, upload or reference context files, toggle models and presets, choose a Chairman synthesizer, save defaults to `~/.config/council/config.json`, watch live per-model logs, and browse past runs.
 
-### Agent Skills (Antigravity & Claude Code)
+### Agent Skill (Antigravity & Claude Code)
 
-Once installed via `./install.sh`, both agents automatically discover the `/council` skill:
+Once installed via `./install.sh`, both agents share the same `/council` skill ([`skills/council/SKILL.md`](skills/council/SKILL.md)), symlinked into:
 
-- **Antigravity:** `~/.gemini/config/skills/council/SKILL.md` (sourced from [`skills/antigravity/SKILL.md`](skills/antigravity/SKILL.md))
-- **Claude Code:** `~/.claude/skills/council/SKILL.md` (sourced from [`skills/claude/SKILL.md`](skills/claude/SKILL.md)), which includes a privacy redaction workflow using `scripts/check_private.py` and local history import via `scripts/save_run.py`.
+- **Antigravity:** `~/.gemini/config/skills/council/SKILL.md`
+- **Claude Code:** `~/.claude/skills/council/SKILL.md`
+
+The shared skill covers model/preset selection via `council --check`, PII redaction with `scripts/check_private.py`, `--no-trace` history import via `scripts/save_run.py`, and claim-checking when reporting results.
 
 ## Configuration
 
@@ -154,7 +157,8 @@ Optional configuration lives in `~/.config/council/config.json` (see [`examples/
 ```
 
 - Set permissions to `chmod 600 ~/.config/council/config.json` if you store an API key there (or export `OPENROUTER_API_KEY` in your shell instead).
-- Override any alias per run via `--deepseek-model`, `--grok-model`, `--kimi-model`, `--qwen-model`, `--qwen-zdr-model`, `--glm-model`, `--mistral-model`, or environment variables like `COUNCIL_DEEPSEEK_MODEL`.
+- Edit [`scripts/models.json`](scripts/models.json) to update built-in models, presets, effort maps, or UI comparison metadata in one place, or override `aliases` / `presets` in `~/.config/council/config.json`.
+- Override any alias per run via `--<alias>-model` (generated automatically from `scripts/models.json`) or environment variables like `COUNCIL_DEEPSEEK_MODEL`.
 - For `scripts/check_private.py`, create `~/.config/council/private-terms.txt` with one sensitive term per line (see [`examples/private-terms.example.txt`](examples/private-terms.example.txt)).
 
 ## Repository Layout
@@ -163,17 +167,24 @@ Optional configuration lives in `~/.config/council/config.json` (see [`examples/
 local-council/
 ├── install.sh                      # Symlink installer for CLI + agent skills
 ├── scripts/
+│   ├── models.json                 # Single source of truth for models, presets, efforts & UI metadata
+│   ├── registry.py                 # Registry loader & validation shared by CLI and web UI
 │   ├── council.py                  # Main CLI, MoA / LLM Council pipeline, HTML/MD reports
 │   ├── council_ui.py               # Zero-dependency local web UI (127.0.0.1)
 │   ├── check_private.py            # Pre-flight PII / redaction checker
 │   └── save_run.py                 # Save --no-trace JSON output into local run history
 ├── skills/
-│   ├── antigravity/SKILL.md        # Antigravity /council skill
-│   └── claude/SKILL.md             # Claude Code /council skill
+│   └── council/SKILL.md            # Shared /council skill for Antigravity & Claude Code
+├── tests/
+│   └── test_registry.py            # Unit tests for registry and CLI/UI parity
 └── examples/
     ├── config.example.json         # Example ~/.config/council/config.json
     └── private-terms.example.txt   # Example ~/.config/council/private-terms.txt
 ```
+
+## Note on Authorship
+
+This repository was set up and its code written by coding agents (initially Gemini / Antigravity, with other coding agents potentially used for future changes), directed and reviewed by the maintainer.
 
 ## License
 
