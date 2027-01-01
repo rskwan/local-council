@@ -25,6 +25,9 @@ Single-model answers are prone to blind spots, sycophancy, and idiosyncratic fra
 ### Optional: 3-Stage LLM Council (`--peer-review`)
 Adds an anonymized peer-review round between Stage 1 and synthesis where each model critiques and ranks the other models' responses (excluding its own) before the Chairman writes the final synthesis.
 
+### Optional: Challenge Mode (`--mode challenge`)
+For plans, design docs, writing drafts, or diffs: each model independently raises at most 3 concrete, evidence-quoted objections (returning 0 is valid) plus optional context requests. There is **no Chairman by default** — Python validates the output, checks verbatim quotes against the input packet, flags partial/invalid responses explicitly, and builds a deterministic **Challenge Ledger** (`O1`, `O2`, …) with verdict write-back (`--resolve` or clickable pills in the local web UI).
+
 ## Features
 
 - **Single Source of Truth (`scripts/models.json`):** Local CLIs, OpenRouter aliases, display names, presets, effort mappings, and UI comparison metadata all live in [`scripts/models.json`](scripts/models.json) and are shared across the CLI, web UI, and agent skills. Run `council --check` to see the live list of models, presets, and aliases.
@@ -113,6 +116,11 @@ council --web "Compare current pricing of S3 vs R2 vs B2"
 # No-trace (incognito / ZDR) mode
 council --no-trace --preset jp-zdr "Draft a polite follow-up email in Japanese"
 
+# Challenge a plan, doc, or diff (structured objections, no Chairman, blind until --reveal)
+council --mode challenge --blind --preset 3 -c plan.md -c schema.sql "Challenge this migration plan"
+council --resolve latest --verdicts verdicts.json
+council --reveal latest
+
 # Blind host verification (hides model identities in stdout/stderr until --reveal)
 council --blind --preset 3 "Review this architecture plan"
 council --reveal latest
@@ -175,6 +183,7 @@ local-council/
 │   ├── models.json                 # Single source of truth for models, presets, efforts & UI metadata
 │   ├── registry.py                 # Registry loader & validation shared by CLI and web UI
 │   ├── council.py                  # Main CLI, MoA / LLM Council pipeline, HTML/MD reports
+│   ├── challenge.py                # Challenge mode prompts, JSON validation, quote checking & ledger
 │   ├── council_ui.py               # Zero-dependency local web UI (127.0.0.1)
 │   ├── check_private.py            # Pre-flight PII / redaction checker
 │   └── save_run.py                 # Save --no-trace JSON output into local run history
@@ -182,7 +191,8 @@ local-council/
 │   └── council/SKILL.md            # Shared /council skill for Antigravity & Claude Code
 ├── tests/
 │   ├── test_registry.py            # Unit tests for registry and CLI/UI parity
-│   └── test_housekeeping.py        # Clean-HOME install, skill flag parity & adapter contract tests
+│   ├── test_housekeeping.py        # Clean-HOME install, skill flag parity & adapter contract tests
+│   └── test_challenge.py           # Challenge mode parsing, quote checking, ledger & verdict tests
 └── examples/
     ├── config.example.json         # Example ~/.config/council/config.json
     └── private-terms.example.txt   # Example ~/.config/council/private-terms.txt

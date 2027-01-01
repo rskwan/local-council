@@ -58,6 +58,7 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+import challenge as challenge_mod  # noqa: E402
 from registry import REGISTRY, PresetSpec  # noqa: E402
 
 LOCAL_MODELS = REGISTRY.local_models
@@ -852,6 +853,8 @@ def build_report_markdown(
     peer_results: list[ModelResult],
     synthesis: ModelResult | None,
     label_map: dict[str, str],
+    challenge_ledger: dict[str, object] | None = None,
+    blind: bool = False,
 ) -> str:
     lines: list[str] = [
         f"# Council Report: {run_id}",
@@ -865,6 +868,9 @@ def build_report_markdown(
         legend = " · ".join(f"`{lbl}` = {display_name_for(m)}" for lbl, m in label_map.items())
         lines.append(f"- **Anonymized Key:** {legend}")
     lines += ["", "## Question", "", question.strip(), ""]
+
+    if challenge_ledger is not None:
+        lines += [challenge_mod.render_challenge_markdown(challenge_ledger, blind=blind).rstrip(), ""]
 
     if synthesis is not None:
         lines += ["## Synthesized Answer", ""]
@@ -994,6 +1000,15 @@ def build_report_html(payload: dict[str, object]) -> str:
     font-size: 0.78rem;
   }}
   .badge.err {{ background: rgba(207, 34, 46, 0.14); color: var(--err); }}
+  .badge.ok {{ background: rgba(26, 127, 55, 0.14); color: #1a7f37; }}
+  .badge.warn {{ background: rgba(154, 103, 0, 0.14); color: #9a6700; }}
+  .obj-meta {{ font-size: 0.85rem; color: var(--muted); margin-bottom: 8px; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }}
+  .ev-box {{ background: var(--bg-soft); border-left: 3px solid var(--accent); padding: 6px 12px; margin: 6px 0; border-radius: 0 6px 6px 0; font-size: 0.9rem; }}
+  .ev-box.unmatched {{ border-left-color: #9a6700; }}
+  .verdict-row {{ display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; align-items: center; }}
+  .v-btn {{ border: 1px solid var(--border); background: var(--bg-soft); color: var(--text); padding: 3px 9px; border-radius: 999px; font-size: 0.78rem; cursor: pointer; }}
+  .v-btn.active {{ background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }}
+  .note-muted {{ font-size: 0.82rem; color: var(--muted); margin-top: 6px; }}
   .tabs {{
     display: flex;
     flex-wrap: wrap;
@@ -1360,6 +1375,76 @@ if (DATA.label_map && Object.keys(DATA.label_map).length) {{
 document.getElementById("meta").innerHTML = metaParts.join("");
 
 const tabDefs = [];
+if (DATA.challenge_ledger) {{
+  const L = DATA.challenge_ledger;
+  const st = String(L.status || "unknown").toUpperCase();
+  const stCls = st === "COMPLETE" ? "ok" : (st === "PARTIAL" ? "warn" : "err");
+  const revBadges = (L.reviewers || []).map(r => {{
+    const rCls = r.status === "ok" || r.status === "no_objections" ? "ok" : "err";
+    const rTxt = r.status === "ok" ? `${{r.objection_count}} obj` : r.status;
+    return `<span class="badge ${{rCls}}">${{esc(r.display_name || r.label)}}: ${{esc(rTxt)}}</span>`;
+  }}).join(" ");
+  const failHtml = (L.failures && L.failures.length)
+    ? `<div class="card"><div class="card-head"><strong>Incomplete / Failed Reviewers</strong><span class="badge err">${{L.failures.length}}</span></div>` +
+      L.failures.map(f => `<p><strong>${{esc(f.display_name || f.label)}}</strong> (${{esc(f.kind)}}): <code>${{esc(f.error)}}</code></p>`).join("") +
+      `</div>`
+    : "";
+  const verdicts = Object.assign({{}}, L.verdicts || {{}});
+  const objCards = (L.objections && L.objections.length)
+    ? L.objections.map(o => {{
+        const v = verdicts[o.id] || o.verdict || null;
+        const vStatus = v && v.status ? v.status : "";
+        const evHtml = (o.evidence && o.evidence.length)
+          ? o.evidence.map(e => `
+              <div class="ev-box ${{e.quote_found ? "" : "unmatched"}}">
+                <div><strong>${{esc(e.source || "Excerpt")}}</strong> <span class="badge ${{e.quote_found ? "ok" : "warn"}}">${{e.quote_found ? "quote matched" : "quote not matched"}}</span></div>
+                <div>"${{esc(e.quote)}}"</div>
+              </div>`).join("")
+          : `<div class="note-muted"><em>Uncited assumption / opinion</em></div>`;
+        const canEdit = Boolean(window.__COUNCIL_TOKEN__ && DATA.run_id);
+        const vControls = canEdit
+          ? `<div class="verdict-row" data-oid="${{esc(o.id)}}">` +
+              ["confirmed", "refuted", "unresolved", "not_actionable"].map(s =>
+                `<button type="button" class="v-btn ${{vStatus === s ? "active" : ""}}" data-status="${{s}}">${{s.replace("_", " ")}}</button>`
+              ).join("") +
+              `<span class="note-muted v-msg"></span></div>`
+          : (vStatus ? `<div class="verdict-row"><span class="badge ok">${{esc(vStatus)}}</span>${{v && v.note ? ` <span class="note-muted">${{esc(v.note)}}</span>` : ""}}</div>` : "");
+        return `
+          <div class="card">
+            <div class="card-head">
+              <strong>${{esc(o.id)}}: ${{esc(o.claim)}}</strong>
+              <span class="badge">${{esc((o.raised_by_display || o.raised_by_label) + (o.raised_by_label && o.raised_by_display !== o.raised_by_label ? " — " + o.raised_by_label : ""))}}</span>
+            </div>
+            <p><strong>Failure scenario:</strong> ${{esc(o.failure_scenario)}}</p>
+            ${{evHtml}}
+            ${{o.check ? `<p><strong>Suggested check</strong> <span class="note-muted">(untrusted)</span>: ${{esc(o.check)}}</p>` : ""}}
+            ${{vControls}}
+          </div>`;
+      }}).join("")
+    : `<div class="card"><em>No structured objections raised within this packet.</em></div>`;
+  const reqHtml = (L.context_requests && L.context_requests.length)
+    ? `<div class="card"><div class="card-head"><strong>Context Requests</strong><span class="badge">${{L.context_requests.length}}</span></div><ul>` +
+      L.context_requests.map(r => `<li><strong>${{esc(r.raised_by_display || r.raised_by_label)}}:</strong> ${{esc(r.need)}}</li>`).join("") +
+      `</ul></div>`
+    : "";
+  const ledgerHtml = `
+    <div class="card">
+      <div class="card-head">
+        <strong>Challenge Ledger (${{(L.objections || []).length}} objections)</strong>
+        <span class="badge ${{stCls}}">${{esc(st)}}</span>
+      </div>
+      <div class="obj-meta">${{revBadges}}</div>
+      <div class="note-muted">${{esc(L.note || "")}}</div>
+    </div>
+    ${{failHtml}}
+    ${{objCards}}
+    ${{reqHtml}}`;
+  tabDefs.push({{
+    id: "challenge-ledger",
+    label: "Challenge Ledger (" + (L.objections || []).length + ")",
+    html: ledgerHtml,
+  }});
+}}
 if (DATA.synthesis) {{
   tabDefs.push({{
     id: "synthesis",
@@ -1433,6 +1518,33 @@ tabDefs.forEach((t, idx) => {{
   panel.innerHTML = t.html;
   panelsEl.appendChild(panel);
 }});
+
+if (window.__COUNCIL_TOKEN__ && DATA.run_id && DATA.challenge_ledger) {{
+  const savedVerdicts = Object.assign({{}}, DATA.challenge_ledger.verdicts || {{}});
+  document.querySelectorAll(".verdict-row[data-oid]").forEach(row => {{
+    const oid = row.getAttribute("data-oid");
+    const msg = row.querySelector(".v-msg");
+    row.querySelectorAll(".v-btn").forEach(btn => {{
+      btn.onclick = async () => {{
+        const status = btn.getAttribute("data-status");
+        savedVerdicts[oid] = {{ status, note: (savedVerdicts[oid] && savedVerdicts[oid].note) || "" }};
+        row.querySelectorAll(".v-btn").forEach(b => b.classList.toggle("active", b === btn));
+        if (msg) msg.textContent = "Saving...";
+        try {{
+          const res = await fetch(`/api/runs/${{encodeURIComponent(DATA.run_id)}}/verdicts`, {{
+            method: "POST",
+            headers: {{ "Content-Type": "application/json", "X-Council-Token": window.__COUNCIL_TOKEN__ }},
+            body: JSON.stringify({{ verdicts: savedVerdicts }}),
+          }});
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          if (msg) msg.textContent = "Saved";
+        }} catch (err) {{
+          if (msg) msg.textContent = "Save failed";
+        }}
+      }};
+    }});
+  }});
+}}
 </script>
 </body>
 </html>
@@ -1690,6 +1802,70 @@ def cmd_reveal(runs_dir: Path, run_id: str, fmt: str = "markdown") -> None:
     print("\n".join(lines))
 
 
+def update_run_verdicts(target: Path, verdicts_raw: object) -> dict[str, dict[str, str]]:
+    """Validate and merge verdicts into verdicts.json, run.json, report.md, and report.html."""
+    meta_path = target / "run.json"
+    if not meta_path.exists():
+        sys.exit(f"error: missing {meta_path}")
+    cleaned = challenge_mod.validate_verdicts(verdicts_raw)
+    data = json.loads(meta_path.read_text(encoding="utf-8"))
+    ledger = data.get("challenge_ledger")
+    if not isinstance(ledger, dict):
+        sys.exit(f"error: run {target.name!r} does not have a challenge_ledger")
+
+    existing = dict(ledger.get("verdicts") or {})
+    existing.update(cleaned)
+    ledger["verdicts"] = existing
+    for obj in ledger.get("objections") or []:
+        if isinstance(obj, dict) and obj.get("id") in existing:
+            obj["verdict"] = existing[obj["id"]]
+    data["challenge_ledger"] = ledger
+
+    (target / "verdicts.json").write_text(json.dumps(existing, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    meta_path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    stage1 = [ModelResult(**r) for r in (data.get("stage1") or [])]
+    peers = [ModelResult(**r) for r in (data.get("peer_reviews") or [])]
+    syn = ModelResult(**data["synthesis"]) if isinstance(data.get("synthesis"), dict) else None
+    report_md = build_report_markdown(
+        run_id=str(data.get("run_id", target.name)),
+        timestamp=str(data.get("timestamp", "")),
+        question=str(data.get("question", "")),
+        mode=str(data.get("mode", "")),
+        pipeline=str(data.get("pipeline", "")),
+        synthesizer=str(data.get("synthesizer", "none")),
+        stage1_results=stage1,
+        peer_results=peers,
+        synthesis=syn,
+        label_map=dict(data.get("label_map") or {}),
+        challenge_ledger=ledger,
+    )
+    (target / "report.md").write_text(report_md, encoding="utf-8")
+    (target / "report.html").write_text(build_report_html(data), encoding="utf-8")
+    return existing
+
+
+def cmd_resolve(runs_dir: Path, run_id: str, verdicts_path: str | None) -> None:
+    if not verdicts_path:
+        sys.exit("error: --resolve requires --verdicts <file.json|->")
+    target = _resolve_run_dir(runs_dir, run_id)
+    if verdicts_path == "-":
+        raw_text = sys.stdin.read()
+    else:
+        p = Path(verdicts_path).expanduser()
+        if not p.exists():
+            sys.exit(f"error: verdicts file not found: {verdicts_path}")
+        raw_text = p.read_text(encoding="utf-8")
+    try:
+        parsed = json.loads(raw_text)
+    except json.JSONDecodeError as exc:
+        sys.exit(f"error: invalid verdicts JSON: {exc}")
+    if isinstance(parsed, dict) and isinstance(parsed.get("verdicts"), dict) and len(parsed) == 1:
+        parsed = parsed["verdicts"]
+    saved = update_run_verdicts(target, parsed)
+    print(f"Saved {len(saved)} verdict(s) to {target / 'verdicts.json'} and updated report.")
+
+
 def redact_for_blind(
     *,
     run_id: str,
@@ -1790,6 +1966,8 @@ def redact_for_blind(
         "synthesis": asdict(blind_syn) if blind_syn is not None else None,
         "files": blind_files,
     }
+    if isinstance(payload.get("challenge_ledger"), dict):
+        blind_payload["challenge_ledger"] = challenge_mod.redact_challenge_ledger(payload["challenge_ledger"])
     return blind_stage1, blind_peers, blind_syn, blind_payload
 
 
@@ -1865,6 +2043,10 @@ def build_parser(cfg: dict[str, object] | None = None) -> argparse.ArgumentParse
     ap.add_argument("question", nargs="*", help="Question to ask (or `-` to read from stdin)")
     ap.add_argument("-f", "--file", default=None, help="Read the question from a file")
     ap.add_argument(
+        "--mode", choices=("qa", "challenge"), default="qa",
+        help="Pipeline mode: `qa` (default: general Q&A + synthesis) or `challenge` (structured objections ledger for plans/docs/diffs, no Chairman by default)",
+    )
+    ap.add_argument(
         "-p", "--peer-review", action="store_true",
         help="Enable 3-stage LLM Council mode (adds anonymized peer review before synthesis)",
     )
@@ -1934,6 +2116,14 @@ def build_parser(cfg: dict[str, object] | None = None) -> argparse.ArgumentParse
         "--reveal", nargs="?", const="latest", default=None,
         help="Reveal the anonymized model key and summary for a saved run (default: latest; honors --format json)",
     )
+    ap.add_argument(
+        "--resolve", nargs="?", const="latest", default=None,
+        help="Record verdicts on a saved challenge run (default: latest; combine with --verdicts <file.json|->)",
+    )
+    ap.add_argument(
+        "--verdicts", default=None,
+        help="JSON file (or `-` for stdin) mapping objection IDs (e.g. O1) to {status, note} for --resolve",
+    )
     ap.add_argument("--check", action="store_true", help="Check local CLIs, OpenRouter key status, and alias mappings")
     ap.add_argument("--canary", action="store_true", help="Verify memory isolation across the selected models")
     ap.add_argument("--or-models", nargs="?", const="", default=None, help="Search live OpenRouter model IDs (optional substring filter, e.g. --or-models deepseek)")
@@ -1972,6 +2162,9 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.reveal is not None:
         cmd_reveal(DEFAULT_RUNS_DIR, args.reveal, fmt=args.format)
+        return
+    if args.resolve is not None:
+        cmd_resolve(DEFAULT_RUNS_DIR, args.resolve, args.verdicts)
         return
 
     if args.no_save and args.save_local:
@@ -2014,7 +2207,15 @@ def main(argv: list[str] | None = None) -> None:
     else:
         question = resolve_question(args)
     context_block = read_context_files(args.context, inline_files=inline_files)
-    synthesizer_raw = "none" if args.no_synthesize else (args.synthesizer or resolve_default_synthesizer(cfg)).strip()
+    is_challenge = args.mode == "challenge"
+    if args.no_synthesize:
+        synthesizer_raw = "none"
+    elif args.synthesizer is not None:
+        synthesizer_raw = args.synthesizer.strip()
+    elif is_challenge:
+        synthesizer_raw = "none"
+    else:
+        synthesizer_raw = resolve_default_synthesizer(cfg).strip()
     if synthesizer_raw.lower() == "none":
         synthesizer = "none"
     else:
@@ -2050,17 +2251,31 @@ def main(argv: list[str] | None = None) -> None:
         mode_label += " + web"
     if args.no_trace:
         mode_label += " + no-trace"
-    pipeline_label = "3-stage LLM Council (peer review)" if args.peer_review else "2-stage MoA"
-    if synthesizer == "none":
-        pipeline_label += " (raw only)"
+    if is_challenge:
+        pipeline_label = "Challenge ledger (structured objections)"
+        if synthesizer != "none":
+            pipeline_label += " + synthesis"
+    else:
+        pipeline_label = "3-stage LLM Council (peer review)" if args.peer_review else "2-stage MoA"
+        if synthesizer == "none":
+            pipeline_label += " (raw only)"
 
-    stage1_prompt = build_stage1_prompt(
-        question,
-        context_block,
-        workspace=workspace_enabled,
-        workspace_dir=workspace_dir,
-        web=args.web,
-    )
+    if is_challenge:
+        stage1_prompt = challenge_mod.build_challenge_prompt(
+            question,
+            context_block,
+            workspace=workspace_enabled,
+            workspace_dir=workspace_dir,
+            web=args.web,
+        )
+    else:
+        stage1_prompt = build_stage1_prompt(
+            question,
+            context_block,
+            workspace=workspace_enabled,
+            workspace_dir=workspace_dir,
+            web=args.web,
+        )
 
     with tempfile.TemporaryDirectory(prefix="council-isolated-") as iso_tmp_str:
         iso_tmp = Path(iso_tmp_str)
@@ -2201,6 +2416,14 @@ def main(argv: list[str] | None = None) -> None:
                 state = "OK" if synthesis_res.ok else f"ERROR: {synthesis_res.error[:100]}"
                 eprint(f"  - Synthesis ({synthesis_res.display_name}): {state} ({synthesis_res.elapsed_sec:.1f}s{s_cost})")
 
+    challenge_ledger: dict[str, object] | None = None
+    if is_challenge:
+        challenge_ledger = challenge_mod.build_challenge_ledger(
+            question=question,
+            context_block=context_block,
+            stage1_results=stage1_results,
+        )
+
     report_md = build_report_markdown(
         run_id=run_id,
         timestamp=timestamp,
@@ -2212,6 +2435,7 @@ def main(argv: list[str] | None = None) -> None:
         peer_results=peer_results,
         synthesis=synthesis_res,
         label_map=label_map,
+        challenge_ledger=challenge_ledger,
     )
 
     display_map = {m: display_name_for(m) for m in models}
@@ -2232,6 +2456,8 @@ def main(argv: list[str] | None = None) -> None:
         "synthesis": asdict(synthesis_res) if synthesis_res is not None else None,
         "files": {},
     }
+    if challenge_ledger is not None:
+        payload["challenge_ledger"] = challenge_ledger
 
     out_dir: Path | None = None
     if should_save:
@@ -2281,6 +2507,7 @@ def main(argv: list[str] | None = None) -> None:
             synthesis=synthesis_res,
             payload=payload,
         )
+        blind_ledger = b_payload.get("challenge_ledger") if isinstance(b_payload.get("challenge_ledger"), dict) else None
         blind_md = build_report_markdown(
             run_id=run_id,
             timestamp=timestamp,
@@ -2292,11 +2519,15 @@ def main(argv: list[str] | None = None) -> None:
             peer_results=b_peers,
             synthesis=b_syn,
             label_map={},
+            challenge_ledger=blind_ledger,
+            blind=True,
         ) + f"\n> Reviewer identities are hidden for blind verification. Run `council --reveal {run_id}` after recording your verdicts.\n"
         if args.format == "json":
             print(json.dumps(b_payload, indent=2, ensure_ascii=False))
         elif args.format == "summary":
-            if b_syn is not None and b_syn.ok:
+            if blind_ledger is not None:
+                print(challenge_mod.render_challenge_markdown(blind_ledger, blind=True))
+            elif b_syn is not None and b_syn.ok:
                 print(b_syn.output)
             else:
                 print(blind_md)
@@ -2308,7 +2539,12 @@ def main(argv: list[str] | None = None) -> None:
     elif args.format == "json":
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     elif args.format == "summary":
-        if synthesis_res is not None and synthesis_res.ok:
+        if challenge_ledger is not None:
+            if label_map:
+                legend = " · ".join(f"`{lbl}` = {display_name_for(m)}" for lbl, m in label_map.items())
+                print(f"_Anonymized Key: {legend}_\n")
+            print(challenge_mod.render_challenge_markdown(challenge_ledger, blind=False))
+        elif synthesis_res is not None and synthesis_res.ok:
             if label_map:
                 legend = " · ".join(f"`{lbl}` = {display_name_for(m)}" for lbl, m in label_map.items())
                 print(f"_Anonymized Key: {legend}_\n")

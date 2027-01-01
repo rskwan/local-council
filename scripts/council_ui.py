@@ -250,6 +250,7 @@ def run_council_job(
     models: list[str],
     synthesizer: str,
     effort: str,
+    mode: str = "qa",
     peer_review: bool,
     web: bool,
     no_trace: bool,
@@ -262,6 +263,7 @@ def run_council_job(
             sys.executable,
             "-I",
             str(council_script),
+            "--mode", mode if mode in ("qa", "challenge") else "qa",
             "--models", ",".join(models),
             "--synthesizer", synthesizer,
             "--format", "json",
@@ -804,6 +806,13 @@ UI_HTML = """<!doctype html>
 
   <section class="card">
     <div class="row">
+      <div class="field" style="min-width: 190px;">
+        <label for="run-mode">Mode</label>
+        <select id="run-mode">
+          <option value="qa">Standard Q&amp;A (MoA)</option>
+          <option value="challenge">Challenge (structured objections)</option>
+        </select>
+      </div>
       <div class="field">
         <label for="synthesizer">Synthesizer (Chairman)</label>
         <select id="synthesizer"></select>
@@ -1143,6 +1152,7 @@ async function startRun() {
   const body = {
     prompt,
     models,
+    mode: document.getElementById("run-mode").value,
     synthesizer: document.getElementById("synthesizer").value,
     effort: document.getElementById("effort").value,
     peer_review: document.getElementById("peer-review").checked,
@@ -1283,6 +1293,21 @@ async function pollJob() {
 }
 
 document.getElementById("run-btn").onclick = startRun;
+document.getElementById("run-mode").addEventListener("change", () => {
+  const isChallenge = document.getElementById("run-mode").value === "challenge";
+  const syn = document.getElementById("synthesizer");
+  const pr = document.getElementById("peer-review");
+  if (isChallenge) {
+    syn.value = "none";
+    pr.checked = false;
+    pr.disabled = true;
+  } else {
+    if (syn.value === "none" && CONFIG && CONFIG.default_synthesizer) {
+      syn.value = CONFIG.default_synthesizer;
+    }
+    pr.disabled = false;
+  }
+});
 document.getElementById("web-search").addEventListener("change", updateWebZdrWarning);
 document.getElementById("no-trace").addEventListener("change", updateWebZdrWarning);
 document.getElementById("cancel-btn").onclick = async () => {
@@ -1446,7 +1471,14 @@ class CouncilUIHandler(BaseHTTPRequestHandler):
                 ctype = "text/html; charset=utf-8"
             elif not ctype:
                 ctype = "application/octet-stream"
-            self._send_bytes(target.read_bytes(), ctype)
+            raw_bytes = target.read_bytes()
+            if target.name == "report.html":
+                html_text = raw_bytes.decode("utf-8", errors="replace")
+                token_tag = f"<script>window.__COUNCIL_TOKEN__ = {json.dumps(UI_CSRF_TOKEN)};</script>\n"
+                if "<script>" in html_text:
+                    html_text = html_text.replace("<script>", token_tag + "<script>", 1)
+                raw_bytes = html_text.encode("utf-8")
+            self._send_bytes(raw_bytes, ctype)
             return
 
         self._send_json({"error": "not found"}, HTTPStatus.NOT_FOUND)
@@ -1476,9 +1508,12 @@ class CouncilUIHandler(BaseHTTPRequestHandler):
                 body = self._read_json()
                 prompt = str(body.get("prompt", "")).strip()
                 models = [str(m).strip() for m in (body.get("models") or []) if str(m).strip()]
-                synthesizer = str(body.get("synthesizer", "claude")).strip() or "claude"
+                mode = str(body.get("mode", "qa")).strip().lower()
+                if mode not in ("qa", "challenge"):
+                    mode = "qa"
+                synthesizer = str(body.get("synthesizer", "none" if mode == "challenge" else "claude")).strip() or ("none" if mode == "challenge" else "claude")
                 effort = str(body.get("effort", "")).strip()
-                peer_review = bool(body.get("peer_review", False))
+                peer_review = False if mode == "challenge" else bool(body.get("peer_review", False))
                 web = bool(body.get("web", False))
                 no_trace = bool(body.get("no_trace", False))
                 context_paths = [str(p) for p in (body.get("context_paths") or [])]
@@ -1499,6 +1534,7 @@ class CouncilUIHandler(BaseHTTPRequestHandler):
                     kwargs={
                         "prompt": prompt,
                         "models": models,
+                        "mode": mode,
                         "synthesizer": synthesizer,
                         "effort": effort,
                         "peer_review": peer_review,
@@ -1511,6 +1547,22 @@ class CouncilUIHandler(BaseHTTPRequestHandler):
                 )
                 t.start()
                 self._send_json({"job_id": job_id}, HTTPStatus.ACCEPTED)
+            except Exception as exc:  # noqa: BLE001
+                self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            return
+
+        if path.startswith("/api/runs/") and path.endswith("/verdicts"):
+            run_id = urllib.parse.unquote(path[len("/api/runs/"):-len("/verdicts")]).strip("/")
+            try:
+                body = self._read_json()
+                verdicts_raw = body.get("verdicts", body)
+                runs_root = council_mod.DEFAULT_RUNS_DIR.resolve()
+                target = (runs_root / run_id).resolve()
+                if runs_root not in target.parents or not target.is_dir():
+                    self._send_json({"error": "run not found"}, HTTPStatus.NOT_FOUND)
+                    return
+                saved = council_mod.update_run_verdicts(target, verdicts_raw)
+                self._send_json({"ok": True, "verdicts": saved})
             except Exception as exc:  # noqa: BLE001
                 self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
             return
