@@ -1726,8 +1726,12 @@ def build_parser(cfg: dict[str, object] | None = None) -> argparse.ArgumentParse
     ap.add_argument("--out", default=None, help="Custom output directory for this run")
     ap.add_argument("--no-save", action="store_true", help="Do not save run files to disk")
     ap.add_argument(
+        "--save-local", action="store_true",
+        help="Save run files locally even when --no-trace is enabled (keeps provider-side ZDR & reduced CLI telemetry while storing local history)",
+    )
+    ap.add_argument(
         "--no-trace", action="store_true",
-        help="Minimize local & provider trace: implies --no-save, disables Claude/Codex telemetry, deletes the temporary agy conversation, and enforces OpenRouter ZDR + data_collection=deny (fails closed if unavailable)",
+        help="Minimize local & provider trace: implies --no-save (unless --save-local is also set), disables Claude/Codex telemetry, deletes the temporary agy conversation, and enforces OpenRouter ZDR + data_collection=deny (fails closed if unavailable; local CLI server-side retention still follows account settings)",
     )
     ap.add_argument("--open", action="store_true", help="Open the generated report.html in your browser")
     ap.add_argument(
@@ -1777,6 +1781,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_show(DEFAULT_RUNS_DIR, args.show, args.open)
         return
 
+    if args.no_save and args.save_local:
+        sys.exit("error: --no-save and --save-local cannot be used together")
     if args.timeout < 5:
         sys.exit("error: --timeout must be at least 5 seconds")
     api_key = get_openrouter_key(cfg)
@@ -2004,7 +2010,8 @@ def main(argv: list[str] | None = None) -> None:
     }
 
     out_dir: Path | None = None
-    if not (args.no_save or args.no_trace):
+    should_save = not args.no_save and (not args.no_trace or args.save_local)
+    if should_save:
         out_dir = Path(args.out).expanduser().resolve() if args.out else (DEFAULT_RUNS_DIR / run_id)
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "question.md").write_text(question + "\n", encoding="utf-8")

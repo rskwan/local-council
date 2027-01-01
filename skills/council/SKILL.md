@@ -33,7 +33,7 @@ the user asks for it.
 | What the user wants | Flags |
 |---|---|
 | Default configured set | *(none)* — `council --check` shows the active defaults |
-| No paid API calls / full `--workspace` inspection | `--preset 3` (local CLIs only, \$0 extra API cost) |
+| No paid API calls / full `--workspace` inspection | `--preset 3` (local CLIs only; uses your subscriptions, no separate API charge) |
 | Named preset (e.g. budget 5, big pack, Japanese, ZDR Japanese, fast) | `--preset <name>` (see `council --check` for live list) |
 | Best answer, whatever it costs | `--models agy,claude,codex,<two strongest aliases> --effort xhigh` |
 | Specific models they named | `--models a,b,c` |
@@ -56,7 +56,7 @@ sending:
 1. If the material is about the user, their employers, or other people, write an anonymized copy and send that. Replace names, contact details, links, employers, schools, product names, coworkers, and issue numbers, and leave out confidential figures. Never send credentials.
 2. Run `python3 -I ./scripts/check_private.py FILE...` (relative to this skill directory) on every file you will send, including the question. It flags emails, links, numbers, and custom terms in `~/.config/council/private-terms.txt`. Add new sensitive terms there.
 3. Read the text once more yourself — automated checks cannot catch identifying descriptions.
-4. Add `--no-trace`: implies `--no-save`, disables Claude/Codex telemetry, deletes the temporary `agy` conversation, and enforces OpenRouter `data_collection: "deny"` + `zdr: true` + `allow_fallbacks: false` (failing closed on any model without a ZDR endpoint; see `council --check` or [models.json](./scripts/models.json) for ZDR-compatible presets like `5`, `pack`, and `jp-zdr`).
+4. Add `--no-trace`: implies `--no-save` (unless `--save-local` is also set), disables Claude/Codex telemetry, deletes the temporary `agy` conversation, and enforces OpenRouter `data_collection: "deny"` + `zdr: true` + `allow_fallbacks: false` (failing closed on any model without a ZDR endpoint; see `council --check` or [models.json](./scripts/models.json) for ZDR-compatible presets like `5`, `pack`, and `jp-zdr`). Note that local CLI server-side retention still follows each provider's account privacy settings.
 
 ## Running It
 
@@ -73,11 +73,11 @@ question to a file, attach context with `-c`, and run in the background (high
 effort with peer review can take several minutes):
 
 ```bash
-council --preset 5 --effort xhigh --timeout 1800 --peer-review --no-trace -f question.md -c material.md --format json > run.json 2> progress.log
+council --preset 5 --effort xhigh --timeout 1800 --peer-review --no-trace --save-local -f question.md -c material.md --format json > run.json 2> progress.log
 ```
 
-- **Sandbox & timeouts:** `council` spawns authenticated local CLIs and/or OpenRouter HTTPS requests. If your harness sandboxes terminal commands, run unsandboxed (`BypassSandbox: true` in Antigravity) with a generous timeout (180–360s+, or background it for `--peer-review` / `xhigh`).
-- **Keep runs in the web UI history (`council --ui`, `http://127.0.0.1:8765`):** normal runs save automatically to `~/.local/share/council/runs/`. A `--no-trace` run does not, so redirect `--format json` as above and run `python3 -I ./scripts/save_run.py run.json` (writes locally only; does not change provider retention).
+- **Sandbox & timeouts:** `council` spawns authenticated local CLIs and/or OpenRouter HTTPS requests. If sandboxed execution blocks CLI auth or network access, run with the narrowest unsandboxed permission your harness supports (e.g. `BypassSandbox: true` in Antigravity) and a generous timeout (180–360s+, or background it for `--peer-review` / `xhigh`).
+- **Keep runs in the web UI history (`council --ui`, `http://127.0.0.1:8765`):** normal runs save automatically to `~/.local/share/council/runs/`. Under `--no-trace`, add `--save-local` to save locally in one step (or run `python3 -I ./scripts/save_run.py run.json` on a saved JSON output; both write locally only and do not change provider retention).
 - **Framing the question:** include today's date, hard constraints (length, facts that must not be invented), and requested sections. Leave out your own opinion and non-binding past decisions so answers stay independent.
 - **Extra flags:** `--web` (live web search; `:online` on OpenRouter), `--synthesizer <model|none>`, `--open` (opens tabbed HTML report). See `council --help`.
 

@@ -10,11 +10,11 @@ Single-model answers are prone to blind spots, sycophancy, and idiosyncratic fra
 
 `local-council` was built to:
 
-1. **Reuse local CLI subscriptions first ($0 extra API cost):** Fan out across `agy` (Gemini), `claude` (Claude Code), and `codex` (OpenAI Codex) out of the box, with Chairman synthesis also running locally.
-2. **Scale up with OpenRouter when needed:** Drop in an `OPENROUTER_API_KEY` to mix external models into the same run while keeping local CLIs and synthesis free of extra API charges.
-3. **Eliminate cross-contamination and vendor bias:** Every model runs blind in an isolated temporary directory with memory/config loading disabled (`--canary` verifies isolation), and responses are randomly shuffled and anonymized (`Response A`, `Response B`, …) before peer review and synthesis.
-4. **Stay zero-dependency and privacy-conscious:** Pure Python 3.10+ standard library (CLI, HTML report generator, and `127.0.0.1` web UI), with a strict `--no-trace` (ZDR) mode and a pre-flight PII checker (`check_private.py`).
-5. **Integrate directly into coding agents:** Ships ready-to-use `/council` skills for both **Antigravity** and **Claude Code**.
+1. **Reuse local CLI subscriptions first (no separate API charge):** Fan out across `agy` (Gemini), `claude` (Claude Code), and `codex` (OpenAI Codex) out of the box, with Chairman synthesis also running locally (subject to your existing CLI subscription quotas and limits).
+2. **Scale up with OpenRouter when needed:** Drop in an `OPENROUTER_API_KEY` to mix external models into the same run while keeping local CLIs and synthesis on your existing subscriptions.
+3. **Reduce cross-contamination and label bias:** Every model runs blind in an isolated temporary directory with memory/config loading disabled (`--canary` checks for common leakage paths), and responses are randomly shuffled and anonymized (`Response A`, `Response B`, …) before peer review and synthesis to reduce vendor-label bias (models can still share priors or recognize writing style, and consensus is not proof).
+4. **Stay zero-dependency and privacy-conscious:** Pure Python 3.10+ standard library (CLI, HTML report generator, and `127.0.0.1` web UI), with separate controls for local persistence (`--no-save` / `--save-local`), provider retention (`--no-trace`), and context access (`--workspace` / `-c`), plus an advisory PII pre-flight scanner (`check_private.py`).
+5. **Integrate directly into coding agents:** Ships a shared `/council` skill for both **Antigravity** and **Claude Code**.
 
 ## Pipeline
 
@@ -29,7 +29,7 @@ Adds an anonymized peer-review round between Stage 1 and synthesis where each mo
 
 - **Single Source of Truth (`scripts/models.json`):** Local CLIs, OpenRouter aliases, display names, presets, effort mappings, and UI comparison metadata all live in [`scripts/models.json`](scripts/models.json) and are shared across the CLI, web UI, and agent skills. Run `council --check` to see the live list of models, presets, and aliases.
 - **Named Presets (shared between CLI `--preset` and Web UI):**
-  - `3` — local CLIs only ($0 extra API cost, works with `--workspace`)
+  - `3` — local CLIs only (no separate API charge, works with `--workspace`)
   - `5` — default 5-model mix (3 local CLIs + 2 OpenRouter models, ZDR-compatible)
   - `pack` — cheap large-doc audits & budget ZDR Japanese
   - `jp` — Japanese nuance, keigo & formal writing (non-ZDR)
@@ -39,10 +39,10 @@ Adds an anonymized peer-review round between Stage 1 and synthesis where each mo
 - **Local Web UI (`council --ui`):** Stdlib `ThreadingHTTPServer` bound strictly to `127.0.0.1:8765` with CSRF protection, preset pills, model checklist, file upload, live progress logs, in-memory viewing for `--no-trace` runs, and recent run history.
 - **Self-Contained Tabbed HTML & Markdown Reports:** Saved to `~/.local/share/council/runs/<run-id>/` (`report.html`, `report.md`, `run.json`, and per-model `.md` files).
 - **Privacy & Isolation Tools:**
-  - `--no-trace` — skips writing to disk, disables Claude/Codex telemetry, deletes the temporary `agy` conversation, and enforces OpenRouter `data_collection: "deny"` + `zdr: true` + `allow_fallbacks: false` (fails closed if no ZDR endpoint exists).
-  - `--canary` — verifies that no model loads `CLAUDE.md`, `GEMINI.md`, `AGENTS.md`, or prior user memory.
-  - `scripts/check_private.py` — scans prompts and attachments for emails, links, phone numbers, handles, issue numbers, dollar amounts, and custom terms in `~/.config/council/private-terms.txt`.
-  - `scripts/save_run.py` — imports a `--no-trace --format json` output into local run history so you can browse it in the web UI without changing provider-side retention.
+  - `--no-trace` — skips writing to disk (unless combined with `--save-local`), disables Claude/Codex telemetry, deletes the temporary `agy` conversation, and enforces OpenRouter `data_collection: "deny"` + `zdr: true` + `allow_fallbacks: false` (failing closed if no ZDR endpoint exists). Local CLI server-side retention still follows each provider's account privacy settings.
+  - `--canary` — regression check verifying that selected models do not report loaded `CLAUDE.md`, `GEMINI.md`, `AGENTS.md`, or prior user memory.
+  - `scripts/check_private.py` — advisory pre-flight scan for emails, links, phone numbers, handles, issue numbers, dollar amounts, and custom terms in `~/.config/council/private-terms.txt` (cannot catch identifying prose descriptions; review sensitive text yourself).
+  - `scripts/save_run.py` — imports a `--no-trace --format json` output into local run history (or pass `--no-trace --save-local` directly to save locally without changing provider-side settings).
 
 ## Prerequisites
 
@@ -176,7 +176,8 @@ local-council/
 ├── skills/
 │   └── council/SKILL.md            # Shared /council skill for Antigravity & Claude Code
 ├── tests/
-│   └── test_registry.py            # Unit tests for registry and CLI/UI parity
+│   ├── test_registry.py            # Unit tests for registry and CLI/UI parity
+│   └── test_housekeeping.py        # Clean-HOME install, skill flag parity & adapter contract tests
 └── examples/
     ├── config.example.json         # Example ~/.config/council/config.json
     └── private-terms.example.txt   # Example ~/.config/council/private-terms.txt
