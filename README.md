@@ -113,6 +113,10 @@ council --web "Compare current pricing of S3 vs R2 vs B2"
 # No-trace (incognito / ZDR) mode
 council --no-trace --preset jp-zdr "Draft a polite follow-up email in Japanese"
 
+# Blind host verification (hides model identities in stdout/stderr until --reveal)
+council --blind --preset 3 "Review this architecture plan"
+council --reveal latest
+
 # Utility commands
 council --ui                     # Launch local web UI at http://127.0.0.1:8765
 council --check                  # Check local CLIs, OpenRouter key, and aliases
@@ -120,6 +124,7 @@ council --or-models deepseek     # Search live OpenRouter model IDs & pricing
 council --canary                 # Verify memory/config isolation across models
 council --list                   # List recent saved runs
 council --show latest --open     # Open the latest run's tabbed HTML report
+council --reveal latest          # Unmask model identities after a --blind run
 ```
 
 ### Local Web UI

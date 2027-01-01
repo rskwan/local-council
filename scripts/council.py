@@ -1585,19 +1585,23 @@ def cmd_list(runs_dir: Path) -> None:
         print(d.name)
 
 
-def cmd_show(runs_dir: Path, run_id: str, do_open: bool) -> None:
+def _resolve_run_dir(runs_dir: Path, run_id: str) -> Path:
     if not runs_dir.exists():
         sys.exit("error: no saved council runs yet")
     if run_id == "latest":
         dirs = sorted((p for p in runs_dir.iterdir() if p.is_dir()), reverse=True)
         if not dirs:
             sys.exit("error: no saved council runs yet")
-        target = dirs[0]
-    else:
-        runs_root = runs_dir.resolve()
-        target = (runs_root / run_id).resolve()
-        if runs_root not in target.parents or not target.is_dir():
-            sys.exit(f"error: run not found: {run_id}")
+        return dirs[0]
+    runs_root = runs_dir.resolve()
+    target = (runs_root / run_id).resolve()
+    if runs_root not in target.parents or not target.is_dir():
+        sys.exit(f"error: run not found: {run_id}")
+    return target
+
+
+def cmd_show(runs_dir: Path, run_id: str, do_open: bool) -> None:
+    target = _resolve_run_dir(runs_dir, run_id)
     if do_open:
         html_path = target / "report.html"
         if not html_path.exists():
@@ -1609,6 +1613,184 @@ def cmd_show(runs_dir: Path, run_id: str, do_open: bool) -> None:
         if not md_path.exists():
             sys.exit(f"error: missing {md_path}")
         print(md_path.read_text(encoding="utf-8"))
+
+
+def cmd_reveal(runs_dir: Path, run_id: str, fmt: str = "markdown") -> None:
+    target = _resolve_run_dir(runs_dir, run_id)
+    meta_path = target / "run.json"
+    if not meta_path.exists():
+        sys.exit(f"error: missing {meta_path}")
+    data = json.loads(meta_path.read_text(encoding="utf-8"))
+    label_map = dict(data.get("label_map") or {})
+    display_names = dict(data.get("display_names") or {})
+    synthesizer = str(data.get("synthesizer", "none"))
+    syn_display = display_names.get(synthesizer, display_name_for(synthesizer)) if synthesizer != "none" else "none"
+    stage1 = list(data.get("stage1") or [])
+    peer_reviews = list(data.get("peer_reviews") or [])
+    syn_obj = data.get("synthesis")
+    all_entries = stage1 + peer_reviews + ([syn_obj] if isinstance(syn_obj, dict) else [])
+    total_cost = round(sum(float(e["cost_usd"]) for e in all_entries if isinstance(e, dict) and e.get("cost_usd") is not None), 6)
+
+    if fmt == "json":
+        out = {
+            "run_id": data.get("run_id", target.name),
+            "timestamp": data.get("timestamp", ""),
+            "synthesizer": synthesizer,
+            "synthesizer_display": syn_display,
+            "label_map": label_map,
+            "display_names": display_names,
+            "stage1": [
+                {
+                    "model": r.get("model"),
+                    "display_name": r.get("display_name"),
+                    "label": r.get("label"),
+                    "ok": r.get("ok"),
+                    "elapsed_sec": r.get("elapsed_sec"),
+                    "cost_usd": r.get("cost_usd"),
+                    "error": r.get("error", ""),
+                }
+                for r in stage1
+                if isinstance(r, dict)
+            ],
+            "total_openrouter_cost_usd": total_cost,
+            "files": data.get("files") or {},
+        }
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+        return
+
+    lines: list[str] = [f"# Identity Reveal: {data.get('run_id', target.name)}", ""]
+    if label_map:
+        legend = " · ".join(f"`{lbl}` = {display_names.get(m, display_name_for(m))}" for lbl, m in label_map.items())
+        lines.append(f"- **Anonymized Key:** {legend}")
+    lines.append(f"- **Synthesizer:** {syn_display}")
+    lines.append(f"- **Total OpenRouter Cost:** ${total_cost:.4f}")
+    lines += [
+        "",
+        "| Anonymous Label | Model | Model ID | Status | Time | Cost |",
+        "| :--- | :--- | :--- | :--- | ---: | ---: |",
+    ]
+    for r in stage1:
+        if not isinstance(r, dict):
+            continue
+        lbl = r.get("label") or "—"
+        status = "OK" if r.get("ok") else "ERROR"
+        cost = f"${float(r['cost_usd']):.4f}" if r.get("cost_usd") is not None else "—"
+        lines.append(
+            f"| `{lbl}` | {_md_cell(str(r.get('display_name', r.get('model', ''))))} "
+            f"| `{_md_cell(str(r.get('cli_model', 'default')))}` | {status} "
+            f"| {float(r.get('elapsed_sec', 0.0)):.1f}s | {cost} |"
+        )
+    files = data.get("files") or {}
+    if isinstance(files, dict) and (files.get("report_md") or files.get("report_html")):
+        lines.append("")
+        if files.get("report_md"):
+            lines.append(f"- **Markdown Report:** {files['report_md']}")
+        if files.get("report_html"):
+            lines.append(f"- **HTML Report:** {files['report_html']}")
+    print("\n".join(lines))
+
+
+def redact_for_blind(
+    *,
+    run_id: str,
+    stage1_results: list[ModelResult],
+    peer_results: list[ModelResult],
+    synthesis: ModelResult | None,
+    payload: dict[str, object],
+) -> tuple[list[ModelResult], list[ModelResult], ModelResult | None, dict[str, object]]:
+    """Return blind copies of results and payload with all model/vendor identities removed."""
+    model_to_label = {r.model: r.label for r in stage1_results if r.label}
+    blind_stage1: list[ModelResult] = []
+    ok_sorted = sorted((r for r in stage1_results if r.ok and r.label), key=lambda r: r.label)
+    for r in ok_sorted:
+        blind_stage1.append(
+            ModelResult(
+                model=r.label,
+                display_name=r.label,
+                label=r.label,
+                ok=True,
+                output=r.output,
+                error="",
+                elapsed_sec=r.elapsed_sec,
+                cli_model="hidden",
+                cost_usd=r.cost_usd,
+            )
+        )
+    failed_idx = 0
+    for r in stage1_results:
+        if not r.ok:
+            failed_idx += 1
+            anon = f"Unlabeled Reviewer #{failed_idx}"
+            blind_stage1.append(
+                ModelResult(
+                    model=anon,
+                    display_name=anon,
+                    label="",
+                    ok=False,
+                    output="",
+                    error="Reviewer failed (identity hidden; run `council --reveal` to inspect)",
+                    elapsed_sec=r.elapsed_sec,
+                    cli_model="hidden",
+                    cost_usd=r.cost_usd,
+                )
+            )
+
+    blind_peers: list[ModelResult] = []
+    peer_sorted = sorted(peer_results, key=lambda pr: model_to_label.get(pr.model, "~"))
+    for idx, pr in enumerate(peer_sorted, 1):
+        lbl = model_to_label.get(pr.model) or f"Reviewer #{idx}"
+        anon_author = f"Author of {lbl}"
+        blind_peers.append(
+            ModelResult(
+                model=anon_author,
+                display_name=anon_author,
+                label=lbl,
+                ok=pr.ok,
+                output=pr.output,
+                error="" if pr.ok else "Peer review failed (identity hidden; run `council --reveal` to inspect)",
+                elapsed_sec=pr.elapsed_sec,
+                cli_model="hidden",
+                cost_usd=pr.cost_usd,
+            )
+        )
+
+    blind_syn: ModelResult | None = None
+    if synthesis is not None:
+        blind_syn = ModelResult(
+            model="chairman",
+            display_name="Chairman",
+            label="",
+            ok=synthesis.ok,
+            output=synthesis.output,
+            error="" if synthesis.ok else "Synthesis failed (identity hidden; run `council --reveal` to inspect)",
+            elapsed_sec=synthesis.elapsed_sec,
+            cli_model="hidden",
+            cost_usd=synthesis.cost_usd,
+        )
+
+    raw_files = payload.get("files") if isinstance(payload.get("files"), dict) else {}
+    blind_files = {k: raw_files[k] for k in ("dir", "question", "report_md", "report_html", "run_json") if k in raw_files}
+    blind_display = {r.model: r.display_name for r in blind_stage1}
+    if blind_syn is not None:
+        blind_display["chairman"] = "Chairman"
+
+    blind_payload: dict[str, object] = {
+        "run_id": payload.get("run_id", run_id),
+        "timestamp": payload.get("timestamp", ""),
+        "question": payload.get("question", ""),
+        "mode": payload.get("mode", ""),
+        "pipeline": payload.get("pipeline", ""),
+        "synthesizer": "none" if payload.get("synthesizer") == "none" else "chairman",
+        "blind": True,
+        "reveal_command": f"council --reveal {run_id}",
+        "display_names": blind_display,
+        "label_map": {},
+        "stage1": [asdict(r) for r in blind_stage1],
+        "peer_reviews": [asdict(r) for r in blind_peers],
+        "synthesis": asdict(blind_syn) if blind_syn is not None else None,
+        "files": blind_files,
+    }
+    return blind_stage1, blind_peers, blind_syn, blind_payload
 
 
 def resolve_default_models(cfg: dict[str, object] | None = None) -> list[str]:
@@ -1740,10 +1922,18 @@ def build_parser(cfg: dict[str, object] | None = None) -> argparse.ArgumentParse
     )
     ap.add_argument("--strict", action="store_true", help="Exit non-zero if any model fails")
     ap.add_argument("--seed", type=int, default=None, help="Optional RNG seed for anonymized label shuffle")
+    ap.add_argument(
+        "--blind", action="store_true",
+        help="Hide model/vendor identities in stdout and stderr until you unmask them with `council --reveal <run_id>` (for unbiased host verification)",
+    )
 
     # Utility operations
     ap.add_argument("--list", action="store_true", help="List recent saved council runs")
     ap.add_argument("--show", nargs="?", const="latest", default=None, help="Show a past run (default: latest; combine with --open)")
+    ap.add_argument(
+        "--reveal", nargs="?", const="latest", default=None,
+        help="Reveal the anonymized model key and summary for a saved run (default: latest; honors --format json)",
+    )
     ap.add_argument("--check", action="store_true", help="Check local CLIs, OpenRouter key status, and alias mappings")
     ap.add_argument("--canary", action="store_true", help="Verify memory isolation across the selected models")
     ap.add_argument("--or-models", nargs="?", const="", default=None, help="Search live OpenRouter model IDs (optional substring filter, e.g. --or-models deepseek)")
@@ -1780,9 +1970,15 @@ def main(argv: list[str] | None = None) -> None:
     if args.show is not None:
         cmd_show(DEFAULT_RUNS_DIR, args.show, args.open)
         return
+    if args.reveal is not None:
+        cmd_reveal(DEFAULT_RUNS_DIR, args.reveal, fmt=args.format)
+        return
 
     if args.no_save and args.save_local:
         sys.exit("error: --no-save and --save-local cannot be used together")
+    should_save = not args.no_save and (not args.no_trace or args.save_local)
+    if args.blind and not should_save:
+        sys.exit("error: --blind requires saving the run locally so `council --reveal` can unmask identities (add --save-local or omit --no-save/--no-trace)")
     if args.timeout < 5:
         sys.exit("error: --timeout must be at least 5 seconds")
     api_key = get_openrouter_key(cfg)
@@ -1835,10 +2031,16 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(f"error: workspace directory does not exist: {workspace_dir}")
         or_in_run = [m for m in models if is_openrouter_model(m, aliases)]
         if or_in_run:
-            eprint(
-                f"note: OpenRouter model(s) ({', '.join(or_in_run)}) cannot browse workspace files directly; "
-                "pass key files via --context or use --preset 3 for full local file inspection."
-            )
+            if args.blind:
+                eprint(
+                    f"note: {len(or_in_run)} OpenRouter model(s) cannot browse workspace files directly; "
+                    "pass key files via --context or use --preset 3 for full local file inspection."
+                )
+            else:
+                eprint(
+                    f"note: OpenRouter model(s) ({', '.join(or_in_run)}) cannot browse workspace files directly; "
+                    "pass key files via --context or use --preset 3 for full local file inspection."
+                )
 
     now = dt.datetime.now()
     timestamp = now.strftime("%Y-%m-%d %H:%M:%S")
@@ -1864,8 +2066,12 @@ def main(argv: list[str] | None = None) -> None:
         iso_tmp = Path(iso_tmp_str)
         run_cwd = workspace_dir if (workspace_enabled and workspace_dir is not None) else iso_tmp
 
-        eprint(f"[Stage 1] Asking {', '.join(models)} in parallel ({mode_label})...")
+        if args.blind:
+            eprint(f"[Stage 1] Asking {len(models)} models in parallel ({mode_label}, blind)...")
+        else:
+            eprint(f"[Stage 1] Asking {', '.join(models)} in parallel ({mode_label})...")
         stage1_map: dict[str, ModelResult] = {}
+        done_s1 = 0
         with ThreadPoolExecutor(max_workers=len(models)) as pool:
             fut_to_model = {
                 pool.submit(
@@ -1885,9 +2091,14 @@ def main(argv: list[str] | None = None) -> None:
                 m = fut_to_model[fut]
                 res = fut.result()
                 stage1_map[m] = res
-                state = "OK" if res.ok else f"ERROR: {res.error[:100]}"
+                done_s1 += 1
                 cost_note = f", ${res.cost_usd:.4f}" if res.cost_usd is not None else ""
-                eprint(f"  - {res.display_name}: {state} ({res.elapsed_sec:.1f}s{cost_note})")
+                if args.blind:
+                    state = "OK" if res.ok else "ERROR (hidden)"
+                    eprint(f"  - Reviewer {done_s1}/{len(models)}: {state} ({res.elapsed_sec:.1f}s{cost_note})")
+                else:
+                    state = "OK" if res.ok else f"ERROR: {res.error[:100]}"
+                    eprint(f"  - {res.display_name}: {state} ({res.elapsed_sec:.1f}s{cost_note})")
 
         stage1_results = [stage1_map[m] for m in models]
         ok_results = [r for r in stage1_results if r.ok]
@@ -1921,6 +2132,7 @@ def main(argv: list[str] | None = None) -> None:
                 review_prompts[r.model] = build_peer_review_prompt(question, context_block, peers)
 
             peer_map: dict[str, ModelResult] = {}
+            done_s2 = 0
             with ThreadPoolExecutor(max_workers=len(ok_results)) as pool:
                 fut_to_model = {
                     pool.submit(
@@ -1940,9 +2152,14 @@ def main(argv: list[str] | None = None) -> None:
                     m = fut_to_model[fut]
                     pr = fut.result()
                     peer_map[m] = pr
-                    state = "OK" if pr.ok else f"ERROR: {pr.error[:100]}"
+                    done_s2 += 1
                     cost_note = f", ${pr.cost_usd:.4f}" if pr.cost_usd is not None else ""
-                    eprint(f"  - Peer review by {pr.display_name}: {state} ({pr.elapsed_sec:.1f}s{cost_note})")
+                    if args.blind:
+                        state = "OK" if pr.ok else "ERROR (hidden)"
+                        eprint(f"  - Peer review {done_s2}/{len(ok_results)}: {state} ({pr.elapsed_sec:.1f}s{cost_note})")
+                    else:
+                        state = "OK" if pr.ok else f"ERROR: {pr.error[:100]}"
+                        eprint(f"  - Peer review by {pr.display_name}: {state} ({pr.elapsed_sec:.1f}s{cost_note})")
             for r in ok_results:
                 pr = peer_map[r.model]
                 peer_results.append(pr)
@@ -1953,7 +2170,10 @@ def main(argv: list[str] | None = None) -> None:
         synthesis_res: ModelResult | None = None
         if synthesizer != "none":
             stage_num = 3 if args.peer_review else 2
-            eprint(f"[Stage {stage_num}] Synthesizing with {display_name_for(synthesizer)}...")
+            if args.blind:
+                eprint(f"[Stage {stage_num}] Synthesizing with Chairman...")
+            else:
+                eprint(f"[Stage {stage_num}] Synthesizing with {display_name_for(synthesizer)}...")
             syn_prompt = build_synthesis_prompt(
                 question,
                 context_block,
@@ -1973,9 +2193,13 @@ def main(argv: list[str] | None = None) -> None:
                 aliases=aliases,
                 api_key=api_key,
             )
-            state = "OK" if synthesis_res.ok else f"ERROR: {synthesis_res.error[:100]}"
             s_cost = f", ${synthesis_res.cost_usd:.4f}" if synthesis_res.cost_usd is not None else ""
-            eprint(f"  - Synthesis ({synthesis_res.display_name}): {state} ({synthesis_res.elapsed_sec:.1f}s{s_cost})")
+            if args.blind:
+                state = "OK" if synthesis_res.ok else "ERROR (hidden)"
+                eprint(f"  - Synthesis (Chairman): {state} ({synthesis_res.elapsed_sec:.1f}s{s_cost})")
+            else:
+                state = "OK" if synthesis_res.ok else f"ERROR: {synthesis_res.error[:100]}"
+                eprint(f"  - Synthesis ({synthesis_res.display_name}): {state} ({synthesis_res.elapsed_sec:.1f}s{s_cost})")
 
     report_md = build_report_markdown(
         run_id=run_id,
@@ -2010,7 +2234,6 @@ def main(argv: list[str] | None = None) -> None:
     }
 
     out_dir: Path | None = None
-    should_save = not args.no_save and (not args.no_trace or args.save_local)
     if should_save:
         out_dir = Path(args.out).expanduser().resolve() if args.out else (DEFAULT_RUNS_DIR / run_id)
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -2043,12 +2266,46 @@ def main(argv: list[str] | None = None) -> None:
         eprint(f"\nSaved run to {out_dir}")
         eprint(f"  Markdown: {report_md_path}")
         eprint(f"  HTML UI:  {report_html_path}")
+        if args.blind:
+            eprint(f"  Reveal:   council --reveal {run_id}")
         if args.open:
             open_in_browser(report_html_path)
     elif args.open:
         eprint("note: --open ignored under --no-trace/--no-save (nothing written to disk; use --ui for in-memory HTML view)")
 
-    if args.format == "json":
+    if args.blind:
+        b_s1, b_peers, b_syn, b_payload = redact_for_blind(
+            run_id=run_id,
+            stage1_results=stage1_results,
+            peer_results=peer_results,
+            synthesis=synthesis_res,
+            payload=payload,
+        )
+        blind_md = build_report_markdown(
+            run_id=run_id,
+            timestamp=timestamp,
+            question=question,
+            mode=mode_label + " (blind)",
+            pipeline=pipeline_label,
+            synthesizer="none" if synthesizer == "none" else "Chairman",
+            stage1_results=b_s1,
+            peer_results=b_peers,
+            synthesis=b_syn,
+            label_map={},
+        ) + f"\n> Reviewer identities are hidden for blind verification. Run `council --reveal {run_id}` after recording your verdicts.\n"
+        if args.format == "json":
+            print(json.dumps(b_payload, indent=2, ensure_ascii=False))
+        elif args.format == "summary":
+            if b_syn is not None and b_syn.ok:
+                print(b_syn.output)
+            else:
+                print(blind_md)
+            print(f"\n---\nReviewer identities hidden. Reveal after verification: `council --reveal {run_id}`")
+            if out_dir is not None:
+                print(f"Full report: {out_dir / 'report.md'}\nTabbed HTML: {out_dir / 'report.html'}")
+        else:
+            print(blind_md)
+    elif args.format == "json":
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     elif args.format == "summary":
         if synthesis_res is not None and synthesis_res.ok:

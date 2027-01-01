@@ -73,9 +73,10 @@ question to a file, attach context with `-c`, and run in the background (high
 effort with peer review can take several minutes):
 
 ```bash
-council --preset 5 --effort xhigh --timeout 1800 --peer-review --no-trace --save-local -f question.md -c material.md --format json > run.json 2> progress.log
+council --preset 5 --effort xhigh --timeout 1800 --peer-review --blind --no-trace --save-local -f question.md -c material.md --format json > run.json 2> progress.log
 ```
 
+- **Blind host verification (`--blind` / `--reveal`):** When you will evaluate or verify the council's claims against source material, pass `--blind` so stdout and stderr hide reviewer/synthesizer identities (`Response A`, `Response B`, …, `Chairman`). Finish checking claims and deciding verdicts *before* calling `council --reveal <run_id>` (or `council --reveal latest --format json`) to unmask identities — this avoids knowingly judging your own vendor against rivals.
 - **Sandbox & timeouts:** `council` spawns authenticated local CLIs and/or OpenRouter HTTPS requests. If sandboxed execution blocks CLI auth or network access, run with the narrowest unsandboxed permission your harness supports (e.g. `BypassSandbox: true` in Antigravity) and a generous timeout (180–360s+, or background it for `--peer-review` / `xhigh`).
 - **Keep runs in the web UI history (`council --ui`, `http://127.0.0.1:8765`):** normal runs save automatically to `~/.local/share/council/runs/`. Under `--no-trace`, add `--save-local` to save locally in one step (or run `python3 -I ./scripts/save_run.py run.json` on a saved JSON output; both write locally only and do not change provider retention).
 - **Framing the question:** include today's date, hard constraints (length, facts that must not be invented), and requested sections. Leave out your own opinion and non-binding past decisions so answers stay independent.
@@ -86,7 +87,7 @@ council --preset 5 --effort xhigh --timeout 1800 --peer-review --no-trace --save
 - Check stderr / `progress.log` for failed models and report any failures explicitly.
 - Lead with the **Synthesized Answer** and the **Anonymized Key** (`Response A = ...`, etc., from `label_map`), using real model names when summarizing disagreements.
 - Let the user inspect individual model answers (clearly labeled sections or collapsible `<details>` blocks with latency/status) and link to the saved `report.md` and `report.html` files.
-- Verify the council's claims against the source material: models can share mistakes, and consensus is not proof.
+- Verify the council's claims against the source material *before* unmasking (`council --reveal <run_id>` if you used `--blind`): models can share mistakes, and consensus is not proof.
 - Flag where the council contradicts something the user already decided; do not act on its advice without their go-ahead.
 - Report the OpenRouter cost (sum of `cost_usd`; local CLIs run on the user's subscriptions).
 
@@ -98,3 +99,4 @@ council --preset 5 --effort xhigh --timeout 1800 --peer-review --no-trace --save
 - `council --canary` — verify memory/config isolation across models.
 - `council --list` — list recent saved runs.
 - `council --show latest --open` — open the newest run's tabbed HTML report in the browser.
+- `council --reveal [run_id]` — reveal the anonymized model key and summary after a `--blind` run (default: `latest`; supports `--format json`).

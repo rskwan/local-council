@@ -400,5 +400,98 @@ class PrivacyAndHelpersTests(unittest.TestCase):
             self.assertTrue((saved_dir / "run.json").exists())
 
 
+class BlindRevealTests(unittest.TestCase):
+    def test_blind_requires_local_save(self) -> None:
+        with self.assertRaises(SystemExit) as ctx:
+            council.main(["--blind", "--no-save", "hello"])
+        self.assertIn("--blind requires saving", str(ctx.exception))
+
+        with self.assertRaises(SystemExit) as ctx2:
+            council.main(["--blind", "--no-trace", "hello"])
+        self.assertIn("--blind requires saving", str(ctx2.exception))
+
+    def test_blind_hides_identities_in_stdout_and_stderr_then_reveal_unmasks(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="council-blind-") as td:
+            runs_dir = Path(td) / "runs"
+            out_dir = runs_dir / "2027-01-01_120000-blind-check"
+            bin_dir = Path(td) / "bin"
+            bin_dir.mkdir()
+
+            _make_fake_cli(
+                bin_dir,
+                "agy",
+                "import sys; print('First independent point about caching.')\n",
+            )
+            _make_fake_cli(
+                bin_dir,
+                "claude",
+                "import sys; text = sys.stdin.read()\n"
+                "print('Chairman verdict citing Response A and Response B.' if 'Chairman' in text else 'Second independent point about locks.')\n",
+            )
+
+            def fake_find_bin(name: str) -> str | None:
+                p = bin_dir / name
+                return str(p) if p.exists() else None
+
+            stdout_buf = io.StringIO()
+            stderr_buf = io.StringIO()
+            with (
+                mock.patch.object(council, "find_bin", side_effect=fake_find_bin),
+                mock.patch.object(council, "DEFAULT_RUNS_DIR", runs_dir),
+                mock.patch.object(sys, "stdout", stdout_buf),
+                mock.patch.object(sys, "stderr", stderr_buf),
+            ):
+                council.main([
+                    "--blind",
+                    "--models", "agy,claude",
+                    "--synthesizer", "claude",
+                    "--seed", "42",
+                    "--format", "json",
+                    "--out", str(out_dir),
+                    "Compare caching vs locks",
+                ])
+
+            stdout_text = stdout_buf.getvalue()
+            stderr_text = stderr_buf.getvalue()
+            for forbidden in ("agy", "claude", "Gemini", "Claude"):
+                self.assertNotIn(forbidden, stdout_text, f"leaked {forbidden!r} in blind stdout")
+                self.assertNotIn(forbidden, stderr_text, f"leaked {forbidden!r} in blind stderr")
+
+            blind_json = json.loads(stdout_text)
+            self.assertTrue(blind_json["blind"])
+            self.assertEqual(blind_json["label_map"], {})
+            self.assertEqual(blind_json["synthesizer"], "chairman")
+            self.assertEqual([r["label"] for r in blind_json["stage1"]], ["Response A", "Response B"])
+            self.assertEqual(blind_json["synthesis"]["display_name"], "Chairman")
+            self.assertNotIn("agy", blind_json["files"])
+            self.assertNotIn("claude", blind_json["files"])
+
+            # Saved run.json on disk retains the true mapping for --reveal
+            saved_run = json.loads((out_dir / "run.json").read_text(encoding="utf-8"))
+            self.assertEqual(set(saved_run["label_map"].values()), {"agy", "claude"})
+
+            # Now test --reveal in both json and markdown formats
+            rev_json_buf = io.StringIO()
+            with (
+                mock.patch.object(council, "DEFAULT_RUNS_DIR", runs_dir),
+                mock.patch.object(sys, "stdout", rev_json_buf),
+            ):
+                council.main(["--reveal", out_dir.name, "--format", "json"])
+            rev_data = json.loads(rev_json_buf.getvalue())
+            self.assertEqual(rev_data["label_map"], saved_run["label_map"])
+            self.assertEqual(rev_data["synthesizer"], "claude")
+
+            rev_md_buf = io.StringIO()
+            with (
+                mock.patch.object(council, "DEFAULT_RUNS_DIR", runs_dir),
+                mock.patch.object(sys, "stdout", rev_md_buf),
+            ):
+                council.main(["--reveal", "latest"])
+            rev_md = rev_md_buf.getvalue()
+            self.assertIn("Anonymized Key:", rev_md)
+            self.assertIn("Gemini (agy)", rev_md)
+            self.assertIn("Claude (claude)", rev_md)
+
+
 if __name__ == "__main__":
     unittest.main()
