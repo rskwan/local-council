@@ -13,11 +13,11 @@ Optional 3-stage LLM Council (`--peer-review`):
   Adds an anonymized peer-review round between Stage 1 and synthesis where each
   model critiques the other models' responses without knowing vendor identities.
 
-Model defaults:
-  - Without OPENROUTER_API_KEY: `agy,claude,codex` (3 local CLIs, $0 extra API cost).
-  - With OPENROUTER_API_KEY (or ~/.config/council/config.json):
-    `agy,claude,codex,deepseek,kimi` (5 models — 3 free local CLIs + 2 OpenRouter models).
-  - Presets: `--preset 3`, `--preset 5`, `--preset fast`, `--preset asia`, `--preset jp-zdr`.
+Model defaults (defined in scripts/models.json):
+  - Without OPENROUTER_API_KEY: `--preset 3` (3 local CLIs, $0 extra API cost).
+  - With OPENROUTER_API_KEY (or ~/.config/council/config.json): `--preset 5`
+    (3 local CLIs + 2 OpenRouter models).
+  - Presets: run `council --check` to see all presets and OpenRouter aliases.
 
 Examples:
   council "Postgres JSONB vs normalized tables for user settings?"
@@ -54,49 +54,18 @@ import urllib.request
 
 sys.dont_write_bytecode = True
 
-LOCAL_MODELS = ("agy", "claude", "codex")
-DEFAULT_OR_ALIASES = {
-    "deepseek": "deepseek/deepseek-v4.1-flash-1214",
-    "grok": "x-ai/grok-4.7",
-    "kimi": "moonshotai/kimi-k3.2-flash",
-    "qwen": "qwen/qwen4-max",
-    "qwen-zdr": "qwen/qwen3.8-2.4t-a95b",
-    "glm": "z-ai/glm-5.3",
-    "mistral": "mistralai/mistral-5-flash",
-}
-PRESETS = {
-    "3": ("agy", "claude", "codex"),
-    "5": ("agy", "claude", "codex", "deepseek", "kimi"),
-    "fast": ("agy", "claude", "deepseek", "kimi", "mistral"),
-    "asia": ("agy", "claude", "codex", "deepseek", "qwen"),
-    "jp-zdr": ("agy", "claude", "codex", "qwen-zdr", "kimi"),
-}
-BASE_MODEL_DISPLAY = {
-    "agy": "Gemini (agy)",
-    "claude": "Claude (claude)",
-    "codex": "Codex (codex)",
-    "deepseek": "DeepSeek (OpenRouter)",
-    "grok": "Grok (OpenRouter)",
-    "kimi": "Kimi (OpenRouter)",
-    "qwen": "Qwen4 Max (OpenRouter)",
-    "qwen-zdr": "Qwen3.8 2.4T (OpenRouter)",
-    "glm": "GLM (OpenRouter)",
-    "mistral": "Mistral (OpenRouter)",
-}
-CODEX_EFFORT_MAP = {
-    "low": "low",
-    "medium": "medium",
-    "high": "high",
-    "xhigh": "xhigh",
-    "max": "xhigh",
-}
-OR_EFFORT_MAP = {
-    "low": "low",
-    "medium": "medium",
-    "high": "high",
-    "xhigh": "xhigh",
-    "max": "xhigh",
-}
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from registry import REGISTRY, PresetSpec  # noqa: E402
+
+LOCAL_MODELS = REGISTRY.local_models
+DEFAULT_OR_ALIASES = REGISTRY.openrouter_aliases
+PRESETS = REGISTRY.preset_models
+BASE_MODEL_DISPLAY = REGISTRY.display_names
+CODEX_EFFORT_MAP = REGISTRY.models_by_id["codex"].effort_map
+OR_EFFORT_MAP = REGISTRY.openrouter_effort_map
 OPENROUTER_API_URL = "https://openrouter.ai/api/v1/chat/completions"
 OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models"
 DEFAULT_RUNS_DIR = Path.home() / ".local" / "share" / "council" / "runs"
@@ -136,19 +105,13 @@ def get_openrouter_key(cfg: dict[str, object] | None = None) -> str | None:
 
 
 def get_or_aliases(cfg: dict[str, object] | None = None) -> dict[str, str]:
-    aliases = dict(DEFAULT_OR_ALIASES)
     cfg = load_config() if cfg is None else cfg
-    cfg_aliases = cfg.get("aliases")
-    if isinstance(cfg_aliases, dict):
-        for k, v in cfg_aliases.items():
-            if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip():
-                aliases[k.strip().lower()] = v.strip()
-    for alias in tuple(aliases.keys()):
-        env_key = f"COUNCIL_{alias.upper().replace('-', '_')}_MODEL"
-        env_val = os.environ.get(env_key, "").strip()
-        if env_val:
-            aliases[alias] = env_val
-    return aliases
+    return REGISTRY.resolved_aliases(cfg)
+
+
+def get_presets(cfg: dict[str, object] | None = None) -> dict[str, PresetSpec]:
+    cfg = load_config() if cfg is None else cfg
+    return REGISTRY.resolved_presets(cfg)
 
 
 def is_openrouter_model(who: str, aliases: dict[str, str] | None = None) -> bool:
@@ -172,13 +135,7 @@ def resolve_or_slug(who: str, args: argparse.Namespace | None = None, aliases: d
 
 
 def display_name_for(who: str) -> str:
-    if who in BASE_MODEL_DISPLAY:
-        return BASE_MODEL_DISPLAY[who]
-    if who.startswith("or:"):
-        return f"{who[3:]} (OpenRouter)"
-    if "/" in who:
-        return f"{who} (OpenRouter)"
-    return who
+    return REGISTRY.display_name_for(who)
 
 
 def model_file_stem(who: str) -> str:
@@ -289,7 +246,9 @@ def run_claude(
     if model:
         cmd += ["--model", model]
     if effort:
-        cmd += ["--effort", effort]
+        resolved_effort = REGISTRY.resolve_effort("claude", effort)
+        if resolved_effort:
+            cmd += ["--effort", resolved_effort]
 
     env = os.environ.copy()
     env["NO_COLOR"] = "1"
@@ -386,7 +345,9 @@ def run_agy(
     if model:
         cmd += ["--model", model]
     if effort:
-        cmd += ["--effort", effort]
+        resolved_effort = REGISTRY.resolve_effort("agy", effort)
+        if resolved_effort:
+            cmd += ["--effort", resolved_effort]
     cmd += ["-p", prompt]
 
     env = os.environ.copy()
@@ -471,7 +432,9 @@ def run_codex(
         if model:
             cmd += ["--model", model]
         if effort:
-            cmd += ["--effort", CODEX_EFFORT_MAP.get(effort, effort)]
+            resolved_effort = REGISTRY.resolve_effort("codex", effort)
+            if resolved_effort:
+                cmd += ["--effort", resolved_effort]
         cmd.append("-")
 
         env = os.environ.copy()
@@ -580,7 +543,9 @@ def run_openrouter(
         "messages": [{"role": "user", "content": prompt}],
     }
     if effort:
-        body["reasoning"] = {"effort": OR_EFFORT_MAP.get(effort, effort)}
+        resolved_effort = REGISTRY.resolve_effort(model_slug, effort)
+        if resolved_effort:
+            body["reasoning"] = {"effort": resolved_effort}
     if no_trace:
         # Enforce Zero Data Retention + deny data-collecting endpoints; fail closed if none exist.
         body["provider"] = {
@@ -1486,6 +1451,7 @@ def open_in_browser(path: Path) -> None:
 def cmd_check() -> None:
     cfg = load_config()
     aliases = get_or_aliases(cfg)
+    presets = get_presets(cfg)
     missing = False
     for name in LOCAL_MODELS:
         p = find_bin(name)
@@ -1503,6 +1469,10 @@ def cmd_check() -> None:
     default_syn = resolve_default_synthesizer(cfg)
     print(f"\nDefault models:      {', '.join(defaults)}")
     print(f"Default synthesizer: {default_syn} ({display_name_for(default_syn)})")
+    print("Presets:")
+    for pid, spec in presets.items():
+        desc = f"  ({spec.description})" if spec.description else ""
+        print(f"  {pid:10s} -> {', '.join(spec.models)}{desc}")
     print("OpenRouter aliases:")
     for alias, slug in aliases.items():
         print(f"  {alias:10s} -> {slug}")
@@ -1646,15 +1616,19 @@ def resolve_default_models(cfg: dict[str, object] | None = None) -> list[str]:
     cfg_defaults = cfg.get("default_models")
     if isinstance(cfg_defaults, list) and cfg_defaults:
         return [str(m).strip() for m in cfg_defaults if str(m).strip()]
-    if get_openrouter_key(cfg):
-        return list(PRESETS["5"])
-    return list(PRESETS["3"])
+    presets = get_presets(cfg)
+    preset_id = (
+        REGISTRY.default_preset_with_openrouter
+        if get_openrouter_key(cfg)
+        else REGISTRY.default_preset_without_openrouter
+    )
+    return list(presets[preset_id].models)
 
 
 def resolve_default_synthesizer(cfg: dict[str, object] | None = None) -> str:
     cfg = load_config() if cfg is None else cfg
     val = str(cfg.get("default_synthesizer", "") or "").strip()
-    return val or "claude"
+    return val or REGISTRY.default_synthesizer
 
 
 def parse_models(raw: str, aliases: dict[str, str] | None = None) -> list[str]:
@@ -1696,10 +1670,15 @@ def resolve_question(args: argparse.Namespace) -> str:
     sys.exit("error: provide a question, --file <path>, or pipe text via stdin (see `council --help`)")
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser(cfg: dict[str, object] | None = None) -> argparse.ArgumentParser:
+    presets = get_presets(cfg)
+    preset_help = ", ".join(f"{pid} ({','.join(spec.models)})" for pid, spec in presets.items())
+    local_list = ",".join(LOCAL_MODELS)
+    or_list = ",".join(DEFAULT_OR_ALIASES.keys())
+
     ap = argparse.ArgumentParser(
         prog="council",
-        description="Ask agy (Gemini), claude (Claude), and codex (OpenAI) a question in parallel and synthesize their answers.",
+        description="Ask local CLIs and optional OpenRouter models a question in parallel and synthesize their answers.",
     )
     ap.add_argument("question", nargs="*", help="Question to ask (or `-` to read from stdin)")
     ap.add_argument("-f", "--file", default=None, help="Read the question from a file")
@@ -1721,30 +1700,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--web", action="store_true", help="Allow live web search (disabled by default; uses `:online` on OpenRouter)")
     ap.add_argument(
-        "--preset", choices=tuple(PRESETS.keys()), default=None,
-        help="Named model preset: 3 (agy,claude,codex), 5 (+deepseek,kimi), fast (agy,claude,deepseek,kimi,mistral), asia (+deepseek,qwen), jp-zdr (+qwen-zdr,kimi)",
+        "--preset", choices=tuple(presets.keys()), default=None,
+        help=f"Named model preset: {preset_help}",
     )
     ap.add_argument(
         "--models", default=None,
-        help="Comma-separated models (local: agy,claude,codex; OpenRouter aliases: deepseek,grok,kimi,qwen,qwen-zdr,glm,mistral; or any or:<provider/model>)",
+        help=f"Comma-separated models (local: {local_list}; OpenRouter aliases: {or_list}; or any or:<provider/model>)",
     )
     ap.add_argument(
         "--synthesizer", default=None,
-        help="Which model synthesizes the final answer (default: claude, or default_synthesizer in config.json; accepts claude, codex, agy, any OpenRouter alias/slug, or `none`)",
+        help=f"Which model synthesizes the final answer (default: {REGISTRY.default_synthesizer}, or default_synthesizer in config.json; accepts any model/alias/slug or `none`)",
     )
     ap.add_argument("--no-synthesize", action="store_true", help="Alias for --synthesizer none")
-    ap.add_argument("--agy-model", default=None, help="Optional `agy --model` override")
-    ap.add_argument("--claude-model", default=None, help="Optional `claude --model` override (e.g. opus, sonnet)")
-    ap.add_argument("--codex-model", default=None, help="Optional `codex --model` override (e.g. gpt-5.4)")
-    ap.add_argument("--deepseek-model", default=None, help="Optional OpenRouter slug override for `deepseek`")
-    ap.add_argument("--grok-model", default=None, help="Optional OpenRouter slug override for `grok`")
-    ap.add_argument("--kimi-model", default=None, help="Optional OpenRouter slug override for `kimi`")
-    ap.add_argument("--qwen-model", default=None, help="Optional OpenRouter slug override for `qwen`")
-    ap.add_argument("--qwen-zdr-model", default=None, help="Optional OpenRouter slug override for `qwen-zdr`")
-    ap.add_argument("--glm-model", default=None, help="Optional OpenRouter slug override for `glm`")
-    ap.add_argument("--mistral-model", default=None, help="Optional OpenRouter slug override for `mistral`")
+    for spec in REGISTRY.models:
+        if spec.kind == "local":
+            help_text = spec.cli_model_help or f"Optional `{spec.id} --model` override"
+        else:
+            help_text = f"Optional OpenRouter slug override for `{spec.id}`"
+        ap.add_argument(f"--{spec.id}-model", default=None, help=help_text)
     ap.add_argument(
-        "--effort", default=None, choices=("low", "medium", "high", "xhigh", "max"),
+        "--effort", default=None, choices=REGISTRY.effort_choices,
         help="Optional reasoning effort (`max` maps to `xhigh` for codex & OpenRouter)",
     )
     ap.add_argument("--timeout", type=int, default=300, help="Per-model timeout in seconds (default: 300)")
@@ -1776,10 +1751,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> None:
-    ap = build_parser()
-    args = ap.parse_args(argv)
     cfg = load_config()
+    ap = build_parser(cfg)
+    args = ap.parse_args(argv)
     aliases = get_or_aliases(cfg)
+    presets = get_presets(cfg)
 
     if args.ui:
         script_dir = str(Path(__file__).resolve().parent)
@@ -1808,7 +1784,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.models:
         models = parse_models(args.models, aliases)
     elif args.preset:
-        models = list(PRESETS[args.preset])
+        models = list(presets[args.preset].models)
     else:
         models = resolve_default_models(cfg)
 

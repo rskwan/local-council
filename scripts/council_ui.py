@@ -149,32 +149,50 @@ def list_recent_runs(limit: int = 25) -> list[dict[str, str]]:
 
 def build_config_payload() -> dict[str, object]:
     cfg = council_mod.load_config()
+    reg = council_mod.REGISTRY
     aliases = council_mod.get_or_aliases(cfg)
+    resolved_presets = council_mod.get_presets(cfg)
     or_configured = bool(council_mod.get_openrouter_key(cfg))
     defaults = council_mod.resolve_default_models(cfg)
     default_syn = council_mod.resolve_default_synthesizer(cfg)
 
     models_catalog: list[dict[str, object]] = []
-    for name in council_mod.LOCAL_MODELS:
-        found = council_mod.find_bin(name)
-        models_catalog.append({
-            "id": name,
-            "label": council_mod.display_name_for(name),
-            "kind": "local",
-            "slug": found or "not found",
-            "available": bool(found),
-        })
+    for spec in reg.models:
+        if spec.kind == "local":
+            found = council_mod.find_bin(spec.id)
+            models_catalog.append({
+                "id": spec.id,
+                "label": spec.display_name,
+                "kind": "local",
+                "slug": found or "not found",
+                "available": bool(found),
+                "meta": spec.to_ui_meta(),
+            })
+        else:
+            models_catalog.append({
+                "id": spec.id,
+                "label": spec.display_name,
+                "kind": "openrouter",
+                "slug": aliases.get(spec.id, spec.slug),
+                "available": or_configured,
+                "meta": spec.to_ui_meta(),
+            })
+
+    known_ids = {m["id"] for m in models_catalog}
+    # Include any custom aliases added in config.json
     for alias, slug in aliases.items():
-        models_catalog.append({
-            "id": alias,
-            "label": council_mod.display_name_for(alias),
-            "kind": "openrouter",
-            "slug": slug,
-            "available": or_configured,
-        })
+        if alias not in known_ids:
+            models_catalog.append({
+                "id": alias,
+                "label": council_mod.display_name_for(alias),
+                "kind": "openrouter",
+                "slug": slug,
+                "available": or_configured,
+                "meta": {},
+            })
+            known_ids.add(alias)
 
     # Include any custom default models not already listed
-    known_ids = {m["id"] for m in models_catalog}
     for m in defaults:
         if m not in known_ids:
             models_catalog.append({
@@ -183,22 +201,29 @@ def build_config_payload() -> dict[str, object]:
                 "kind": "openrouter",
                 "slug": council_mod.resolve_or_slug(m, None, aliases),
                 "available": or_configured,
+                "meta": {},
             })
+            known_ids.add(m)
 
-    presets = {
-        "default": {"label": f"Default ({len(defaults)})", "models": defaults},
-        "3": {"label": "3 Local CLIs", "models": list(council_mod.PRESETS["3"])},
-        "5": {"label": "5 (+DeepSeek, Kimi)", "models": list(council_mod.PRESETS["5"])},
-        "pack": {"label": "Big Pack (+GLM, Kimi)", "models": ["agy", "claude", "codex", "glm", "kimi"]},
-        "jp": {"label": "Japanese (+Qwen, Kimi)", "models": ["agy", "claude", "codex", "qwen", "kimi"]},
-        "jp_zdr": {"label": "Japanese ZDR (+Qwen3.8, Kimi)", "models": ["agy", "claude", "codex", "qwen-zdr", "kimi"]},
-        "fast": {"label": "Fast (no Codex)", "models": list(council_mod.PRESETS["fast"])},
+    presets: dict[str, dict[str, object]] = {
+        "default": {
+            "label": f"Default ({len(defaults)})",
+            "models": defaults,
+            "description": "",
+        },
     }
+    for pid, pspec in resolved_presets.items():
+        presets[pid] = {
+            "label": pspec.label,
+            "models": list(pspec.models),
+            "description": pspec.description,
+        }
 
     return {
         "models": models_catalog,
         "default_models": defaults,
         "default_synthesizer": default_syn,
+        "efforts": list(reg.ui_effort_choices),
         "openrouter_configured": or_configured,
         "presets": presets,
         "recent_runs": list_recent_runs(),
@@ -771,29 +796,9 @@ UI_HTML = """<!doctype html>
             <th>Best for</th>
           </tr>
         </thead>
-        <tbody>
-          <tr><td><strong>agy</strong> (Gemini 4 Neon)</td><td>CLI ($0)</td><td>Account*</td><td>Strong</td><td>Strong</td><td>Flagship Gemini reasoning; broad framing, big-doc synthesis, strong Japanese</td></tr>
-          <tr><td><strong>claude</strong> (Opus 5.6)</td><td>CLI ($0)</td><td>Account*</td><td>Strong</td><td>Strong</td><td>Nuanced judgment, crisp writing &amp; synthesis (default Chairman)</td></tr>
-          <tr><td><strong>codex</strong> (6.3 Astra)</td><td>CLI ($0)</td><td>Account*</td><td>Strong</td><td>Good</td><td>Sharpest detail/trap catcher &amp; strict constraint adherence (slowest)</td></tr>
-          <tr><td><strong>deepseek</strong> (v4.1-flash)</td><td>$0.15/$0.60</td><td>Yes</td><td>Good</td><td>Decent</td><td>Dirt-cheap, fast, logical &amp; unsentimental</td></tr>
-          <tr><td><strong>mistral</strong> (5-flash)</td><td>$0.08/$0.24</td><td>Yes</td><td>Fair</td><td>Weak</td><td>Ultra-cheap European voice; quick general Q&amp;A</td></tr>
-          <tr><td><strong>glm</strong> (glm-5.3)</td><td>$0.08/$1.55</td><td>Yes</td><td>Strong</td><td>Decent</td><td>Cheap big-packet input; always-on reasoning</td></tr>
-          <tr><td><strong>kimi</strong> (k3.2-flash)</td><td>$0.30/$1.20</td><td>Yes</td><td>Strong</td><td>Decent</td><td>Long-doc digestion &amp; multi-file cross-checking</td></tr>
-          <tr><td><strong>grok</strong> (grok-4.7)</td><td>$2.00/$6.00</td><td>Yes</td><td>Strong</td><td>Moderate</td><td>Blunt anti-sycophancy &amp; contrarian pushback</td></tr>
-          <tr><td><strong>qwen</strong> (qwen4-max)</td><td>$1.42/$4.27</td><td><strong>No</strong></td><td>Strong</td><td><strong>Best</strong></td><td>Japanese nuance/keigo &amp; strict rubric following (non-ZDR)</td></tr>
-          <tr><td><strong>qwen-zdr</strong> (qwen3.8-2.4t)</td><td>$2.00/$6.00</td><td>Yes</td><td>Strong</td><td><strong>Best (ZDR)</strong></td><td>Flagship ZDR Qwen (2.4T/95B, 1M ctx); strongest ZDR Japanese nuance &amp; keigo</td></tr>
-        </tbody>
+        <tbody id="guide-models-body"></tbody>
       </table>
-      <div class="guide-presets">
-        <strong>Presets:</strong>
-        <strong>3 Local CLIs</strong> ($0 API, works with <code>--workspace</code>) ·
-        <strong>5 (+DeepSeek, Kimi)</strong> (strong budget 5-model mix, ZDR-compatible) ·
-        <strong>Big Pack (+GLM, Kimi)</strong> (cheap large-doc audits &amp; budget ZDR Japanese) ·
-        <strong>Japanese (+Qwen, Kimi)</strong> (Japanese nuance, keigo &amp; formal writing — non-ZDR) ·
-        <strong>Japanese ZDR (+Qwen3.8, Kimi)</strong> (strongest ZDR Japanese nuance &amp; keigo; pricier) ·
-        <strong>Fast</strong> (skips Codex for ~60s runs).
-        <br/><em>*CLI server-side retention follows each provider's account privacy settings; OpenRouter ZDR column reflects live ZDR endpoint support under No-trace.</em>
-      </div>
+      <div class="guide-presets" id="guide-presets"></div>
     </details>
   </section>
 
@@ -807,10 +812,6 @@ UI_HTML = """<!doctype html>
         <label for="effort">Reasoning Effort</label>
         <select id="effort">
           <option value="">Default</option>
-          <option value="low">low</option>
-          <option value="medium">medium</option>
-          <option value="high">high</option>
-          <option value="xhigh">xhigh</option>
         </select>
       </div>
     </div>
@@ -897,6 +898,8 @@ async function fetchConfig() {
       : "OpenRouter: not configured";
     renderPresets();
     renderModels();
+    renderGuide();
+    renderEfforts();
     renderSynthesizer(CONFIG.default_synthesizer || "claude");
     renderRecent(CONFIG.recent_runs || []);
   } catch (err) {
@@ -950,6 +953,51 @@ function renderModels() {
 
 function updateCount() {
   document.getElementById("selected-count").textContent = `(${selectedModels.size} selected)`;
+}
+
+function renderEfforts() {
+  const sel = document.getElementById("effort");
+  const prev = sel.value || "";
+  sel.innerHTML = '<option value="">Default</option>';
+  for (const e of (CONFIG.efforts || [])) {
+    const opt = document.createElement("option");
+    opt.value = e;
+    opt.textContent = e;
+    sel.appendChild(opt);
+  }
+  sel.value = [...sel.options].some(o => o.value === prev) ? prev : "";
+}
+
+function renderGuide() {
+  const tbody = document.getElementById("guide-models-body");
+  const rows = (CONFIG.models || [])
+    .filter(m => m.meta && (m.meta.cost || m.meta.best_for))
+    .map(m => {
+      const meta = m.meta || {};
+      const shortPart = meta.short_name ? ` (${esc(meta.short_name)})` : "";
+      const zdrHtml = meta.zdr === "No" ? "<strong>No</strong>" : esc(meta.zdr || "—");
+      const jpText = meta.japanese || "—";
+      const jpHtml = jpText.startsWith("Best") ? `<strong>${esc(jpText)}</strong>` : esc(jpText);
+      return `<tr>
+        <td><strong>${esc(m.id)}</strong>${shortPart}</td>
+        <td>${esc(meta.cost || "—")}</td>
+        <td>${zdrHtml}</td>
+        <td>${esc(meta.big_pack || "—")}</td>
+        <td>${jpHtml}</td>
+        <td>${esc(meta.best_for || "—")}</td>
+      </tr>`;
+    });
+  tbody.innerHTML = rows.join("");
+
+  const presetParts = Object.entries(CONFIG.presets || {})
+    .filter(([key]) => key !== "default")
+    .map(([key, p]) => {
+      const desc = p.description ? ` (${esc(p.description)})` : "";
+      return `<strong>${esc(p.label)}</strong> [<code>--preset ${esc(key)}</code>]${desc}`;
+    });
+  document.getElementById("guide-presets").innerHTML =
+    `<strong>Presets:</strong> ${presetParts.join(" · ")}.` +
+    `<br/><em>*CLI server-side retention follows each provider's account privacy settings; OpenRouter ZDR column reflects live ZDR endpoint support under No-trace.</em>`;
 }
 
 function renderSynthesizer(currentVal) {

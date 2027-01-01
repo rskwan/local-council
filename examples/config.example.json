@@ -9,12 +9,13 @@
   ],
   "default_synthesizer": "claude",
   "aliases": {
-    "deepseek": "deepseek/deepseek-v4.1-flash-1214",
-    "grok": "x-ai/grok-4.7",
-    "kimi": "moonshotai/kimi-k3.2-flash",
-    "qwen": "qwen/qwen4-max",
-    "qwen-zdr": "qwen/qwen3.8-2.4t-a95b",
-    "glm": "z-ai/glm-5.3",
-    "mistral": "mistralai/mistral-5-flash"
+    "deepseek": "deepseek/deepseek-v4.1-flash-1214"
+  },
+  "presets": {
+    "custom": {
+      "label": "Custom Example",
+      "models": ["agy", "claude", "deepseek"],
+      "description": "optional user-defined preset"
+    }
   }
 }
