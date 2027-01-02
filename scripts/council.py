@@ -2047,6 +2047,10 @@ def build_parser(cfg: dict[str, object] | None = None) -> argparse.ArgumentParse
         help="Pipeline mode: `qa` (default: general Q&A + synthesis) or `challenge` (structured objections ledger for plans/docs/diffs, no Chairman by default)",
     )
     ap.add_argument(
+        "--max-objections", type=int, default=challenge_mod.MAX_OBJECTIONS_PER_MODEL,
+        help=f"Max objections per model in `--mode challenge` (default: {challenge_mod.MAX_OBJECTIONS_PER_MODEL}, range: 1-20)",
+    )
+    ap.add_argument(
         "-p", "--peer-review", action="store_true",
         help="Enable 3-stage LLM Council mode (adds anonymized peer review before synthesis)",
     )
@@ -2174,6 +2178,8 @@ def main(argv: list[str] | None = None) -> None:
         sys.exit("error: --blind requires saving the run locally so `council --reveal` can unmask identities (add --save-local or omit --no-save/--no-trace)")
     if args.timeout < 5:
         sys.exit("error: --timeout must be at least 5 seconds")
+    if not (1 <= args.max_objections <= 20):
+        sys.exit("error: --max-objections must be between 1 and 20")
     api_key = get_openrouter_key(cfg)
 
     if args.models:
@@ -2264,6 +2270,7 @@ def main(argv: list[str] | None = None) -> None:
         stage1_prompt = challenge_mod.build_challenge_prompt(
             question,
             context_block,
+            max_objections=args.max_objections,
             workspace=workspace_enabled,
             workspace_dir=workspace_dir,
             web=args.web,
@@ -2422,6 +2429,7 @@ def main(argv: list[str] | None = None) -> None:
             question=question,
             context_block=context_block,
             stage1_results=stage1_results,
+            max_objections=args.max_objections,
         )
 
     report_md = build_report_markdown(

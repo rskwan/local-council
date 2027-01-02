@@ -36,7 +36,7 @@ the user asks for it.
 | Default configured set | *(none)* — `council --check` shows the active defaults |
 | No paid API calls / full `--workspace` inspection | `--preset 3` (local CLIs only; uses your subscriptions, no separate API charge) |
 | Named preset (e.g. budget 5, big pack, Japanese, ZDR Japanese, fast) | `--preset <name>` (see `council --check` for live list) |
-| Best answer, whatever it costs | `--models agy,claude,codex,<two strongest aliases> --effort xhigh` |
+| Challenge a plan, doc, or diff | `--mode challenge --blind --preset 3 -c <files>` |
 | Specific models they named | `--models a,b,c` |
 
 - `--effort max` fails on Gemini, so `--effort xhigh` is the highest setting that works across all models.
@@ -57,10 +57,7 @@ council --mode challenge --blind --preset 3 -c plan.md -c relevant-file.py "Chal
 
 ## Peer Review
 
-Add `--peer-review` when the user asks for it, or for a high-stakes judgment
-call where a wrong answer is costly. Each model critiques and ranks the other
-anonymized answers before the Chairman synthesizes. It roughly doubles time and
-cost.
+Add `--peer-review` only when the user explicitly asks for a 3-stage LLM Council comparison. Each model critiques and ranks the other anonymized answers before the Chairman synthesizes (~2× time and cost). For high-stakes plans, docs, or diffs, prefer **Challenge mode (`--mode challenge --blind`) plus source verification** rather than relying on peer consensus.
 
 ## Private Material
 

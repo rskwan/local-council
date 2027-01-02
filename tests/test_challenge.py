@@ -68,6 +68,25 @@ class ChallengeParserTests(unittest.TestCase):
         self.assertEqual(len(objs2), challenge.MAX_OBJECTIONS_PER_MODEL)
         self.assertEqual(len(reqs2), challenge.MAX_CONTEXT_REQUESTS_PER_MODEL)
 
+        # Custom max_objections (e.g. 9-objection arm) and omission kind
+        objs3, _ = challenge.parse_challenge_response(json.dumps(many), corpus="text", max_objections=5)
+        self.assertEqual(len(objs3), 5)
+
+        omission_raw = json.dumps({
+            "objections": [{
+                "kind": "omission",
+                "claim": "No rollback step defined",
+                "failure_scenario": "Failed migration cannot be reversed",
+                "evidence": [],
+                "check": "Check plan for rollback instructions",
+            }],
+            "context_requests": [],
+        })
+        objs4, _ = challenge.parse_challenge_response(omission_raw, corpus="text")
+        self.assertEqual(objs4[0]["kind"], "omission")
+        md = challenge.render_challenge_markdown({"status": "complete", "packet_sha256": "abc", "objections": [{"id": "O1", "raised_by_label": "Response A", "raised_by_display": "Claude", **objs4[0]}]})
+        self.assertIn("omission — missing from packet", md)
+
     def test_invalid_schema_raises(self) -> None:
         with self.assertRaises(ValueError):
             challenge.parse_challenge_response("Just prose, no JSON at all.", corpus="text")

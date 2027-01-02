@@ -2,49 +2,47 @@
 
 ## Research Question
 
-> **For reviewing a frozen plan, doc, or diff in Challenge mode, does `--preset 3` (3 distinct local CLIs) outperform running the strongest single local CLI 3 times (`S×3`) at equal call count?**
+> **For frozen plans and design docs in Challenge mode, does a 3-vendor roster (`--preset 3`) recover more known material defects than three runs of the incumbent (`S×3`) — or one thorough 9-objection run of the incumbent (`S×1 (9-obj)`) — and at what review burden?**
 
-Secondary question: how much of `--preset 3`'s value is already captured by a single call of `S` (`S×1`)?
+*Domain & scope:* The main study focuses on **plans and design docs** (diffs are a separate later track where a repo-aware agent is the real baseline). This compares specific local CLI configurations (`claude`, `agy`, `codex`) within Challenge mode; it does not claim equal compute/tokens (see *PACE*, arXiv:2611.17610), nor does it test Chairman synthesis, `--peer-review`, or free-form review.
 
-*Scope limit:* This evaluates **Challenge mode** (`--mode challenge`, no Chairman, frozen packet) on specific local CLI configurations (`agy`, `claude`, `codex`). It does not test general Q&A synthesis, `--peer-review`, or a repo-aware agent that can search files and run tests.
+## Experimental Design (6 calls per packet)
 
-## Experimental Design (5 calls per packet)
+For each packet in `eval/packets/<packet_id>/`, `scripts/eval_challenge.py collect` runs **6 independent Challenge-mode calls** on the exact same frozen packet:
+- 3 independent runs of the **incumbent** local CLI `S` (default: `claude`, max 3 objections): `S1`, `S2`, `S3`
+- 1 high-effort run of `S` allowed up to **9 objections** (`--max-objections 9 --effort high`): `S9`
+- 1 run each of the other two local CLIs (max 3 objections): `M2` (`agy`), `M3` (`codex`)
 
-For each packet in `eval/packets/<packet_id>/`, `scripts/eval_challenge.py collect` runs **5 independent Challenge-mode calls** on the exact same frozen packet:
-- 3 independent runs of the strongest single CLI `S` (default: `claude`): `S1`, `S2`, `S3`
-- 1 run each of the other two local CLIs: `M2` (`agy`), `M3` (`codex`)
+From those 6 runs, `eval_challenge.py score` constructs four rosters offline:
 
-From those 5 runs, `eval_challenge.py score` constructs three rosters offline:
-
-| Roster | Constructed from | Calls | Answers |
+| Roster | Constructed from | Calls / Max Slots | Answers |
 | :--- | :--- | ---: | :--- |
-| **`S×1`** | Average across `{S1}`, `{S2}`, `{S3}` | 1 | Is one strong reviewer enough? |
-| **`S×3`** | Union of `{S1, S2, S3}` (deduplicated by `issue_id`) | 3 | Does resampling the same vendor help? |
-| **`Preset 3`** | Average across `{S1,M2,M3}`, `{S2,M2,M3}`, `{S3,M2,M3}` (deduplicated by `issue_id`) | 3 | Does mixing 3 vendors beat resampling at equal call count? |
+| **`S×1`** | Average across `{S1}`, `{S2}`, `{S3}` | 1 / 3 | Is one standard review enough? |
+| **`S×1 (9-obj)`** | `{S9}` (high effort, max 9 objections) | 1 / 9 | Does one thorough 9-slot review beat 3 calls? |
+| **`S×3`** | Union of `{S1, S2, S3}` (deduplicated by `issue_id`) | 3 / 9 | Does resampling the incumbent help? |
+| **`Preset 3`** | Average across `{S1,M2,M3}`, `{S2,M2,M3}`, `{S3,M2,M3}` | 3 / 9 | Does mixing 3 vendors beat resampling at equal call/slot count? |
 
-## Blinding & Single-Grader Rules
+*Analysis note:* Never treat the 3 `Preset 3` combinations on the same packet as independent samples — compute **one paired difference per packet** (`Preset 3 − S×3`) and summarize across packets.
 
-1. Run `python3 -I scripts/eval_challenge.py export-blind <batch>` before looking at raw outputs.
-2. `blind_grade.json` contains **zero model names, zero `label_map`, zero `cost_usd`, and zero latencies** — objections are shuffled deterministically so you cannot infer which reviewer wrote them.
-3. **Human verdicts only:** the maintainer (not Claude Code or another reviewed vendor) fills in `verdicts.json` against the source packet and `eval/ground_truth.json`. Disclose single-grader limitation in any published write-up.
+## Identity-Masked Grading Order & Rubric
 
-## Grading Rubric
+1. Run `python3 -I scripts/eval_challenge.py export-blind <batch>`.
+2. `blind_grade.json` assigns **fully opaque item IDs (`ITEM-001`, …)** in shuffled order with **zero model names, zero slot names, zero `run_key`s, zero `cost_usd`, and zero latencies**. (We call this *identity-masked* rather than perfectly blind, since writing style can still leak.)
+3. **Strict grading order (human grader only — not a reviewed LLM):**
+   - Judge `validity` against the packet **without looking at `eval/ground_truth.json`**.
+   - Cluster **all** objections by root cause (`issue_id`) — including repeated false alarms (e.g. `FA-1`) so duplicate false alarms are countable.
+   - Freeze `verdicts.json`, then match confirmed cluster IDs to `KNOWN-*` defects in `eval/ground_truth.json` and run `score`.
+4. **Verdict precedence** (when borderline): `refuted` → `unresolved` → `not_actionable` → `confirmed`.
+   - `confirmed`: concrete, factually accurate defect or omission visible in the packet.
+   - `refuted`: factually wrong or contradicted by the packet (even when `quote_found: true`).
+   - `unresolved`: depends on information genuinely absent from the packet.
+   - `not_actionable`: true in theory, but trivial nitpick or generic boilerplate.
 
-Each objection is keyed by `<packet_id>::<run_key>::<objection_id>` and receives:
+## Metrics Reported
 
-- **`validity`:**
-  - `confirmed` — concrete, factually accurate defect or material risk visible in the packet.
-  - `refuted` — factually wrong, misreads the packet, or contradicted by the source text (even if `quote_found: true`).
-  - `unresolved` — depends on information genuinely absent from the packet (not a defect in the packet itself).
-  - `not_actionable` — true in theory, but trivial nitpick or generic boilerplate that wouldn't change the plan/change.
-- **`issue_id` (manual root-cause grouping):**
-  - If it matches a pre-verified defect in `eval/ground_truth.json`, assign that exact ID (e.g. `KNOWN-1`).
-  - If it is a real *additional* confirmed issue not in `ground_truth.json`, assign a shared cluster ID (e.g. `EXTRA-1`) to every objection across runs that identifies the same underlying root cause.
-  - Leave `""` for `refuted`, `unresolved`, or `not_actionable` items.
-- **`severity`:** `high` | `medium` | `low` | `none`
-- **`changed_decision`:** `true` if you would actually edit the plan/code because of this objection, else `false`.
+- **Primary:** Recall of pre-registered medium/high-severity known defects (averaged over packets containing known defects) + paired per-packet difference (`Preset 3 − S×3`).
+- **Always reported alongside:** Extra confirmed issues, raw & unique-cluster false alarms, **`quote_found: true` but `refuted`** count (tests quote-checking vs. truth), `context_requests` count, failures (`schema_invalid` / CLI error), decision-changing packets, and human grading time.
 
-## Failure Handling & Pilot Gate
+## Pilot Gate
 
-- Any timeout, CLI error, or `schema_invalid` reply is recorded as a **failure** and reported per roster — it never counts as "0 objections."
-- **Pilot gate (4 packets, ≤60 objections):** time your blind grading on the 4 pilot packets first. Proceed to a ~12-packet study only if grading is consistent and takes a reasonable amount of time; otherwise tighten the rubric or shrink the study.
+Run 4 pilot packets first (≤60–72 objections) and time your grading. Revise/freeze this protocol before running a ~16-packet main study (balanced by which model authored each plan).

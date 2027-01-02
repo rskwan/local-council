@@ -6,7 +6,7 @@ Send one question in parallel to your locally authenticated coding CLIs (`agy`, 
 
 ## Why This Exists
 
-Single-model answers are prone to blind spots, sycophancy, and idiosyncratic framing. Multi-model patterns like **Mixture-of-Agents (MoA)** and Andrej Karpathy's **LLM Council** solve this by querying multiple models blindly and synthesizing their outputs, but existing implementations typically require separate paid API keys for every provider or rely on region-restricted plugins.
+Single-model answers are prone to blind spots, sycophancy, and idiosyncratic framing. Multi-model patterns like **Mixture-of-Agents (MoA)**, Andrej Karpathy's **LLM Council**, and structured cross-vendor review may reduce these failure modes — though whether extra models beat resampling one strong model depends on the task and verification workflow (see [`eval/PROTOCOL.md`](eval/PROTOCOL.md)).
 
 `local-council` was built to:
 
