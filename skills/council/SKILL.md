@@ -2,12 +2,13 @@
 name: council
 description: >-
   Ask a council of LLMs (local CLIs `agy`, `claude`, `codex`, plus optional
-  OpenRouter models) the same question in parallel, optionally run an
-  anonymized peer-review round, inspect every individual answer, and synthesize
-  a unified verdict. Use when the user types /council, asks to consult the
-  council, get several models' opinions, get a multi-model second opinion,
-  compare model responses, or run an MoA or LLM Council synthesis. Not for a
-  single-model second opinion or for normal subagents.
+  OpenRouter models) the same question in parallel, run a structured Challenge
+  mode (`/council challenge`) to surface objections on plans, docs, or diffs,
+  or synthesize a unified verdict with optional anonymized peer review. Use when
+  the user types /council, asks to consult or challenge with the council, get
+  several models' opinions, get a multi-model second opinion, compare model
+  responses, or run an MoA or LLM Council synthesis. Not for a single-model
+  second opinion or for normal subagents.
 ---
 
 # Multi-Model Council
@@ -97,12 +98,16 @@ council --preset 5 --effort xhigh --timeout 1800 --peer-review --blind --no-trac
 
 ## Reporting Back
 
-- Check stderr / `progress.log` for failed models and report any failures explicitly.
-- Lead with the **Synthesized Answer** and the **Anonymized Key** (`Response A = ...`, etc., from `label_map`), using real model names when summarizing disagreements.
-- Let the user inspect individual model answers (clearly labeled sections or collapsible `<details>` blocks with latency/status) and link to the saved `report.md` and `report.html` files.
+- Check stderr / `progress.log` for failed or schema-invalid reviewers and report any failures explicitly.
 - Verify the council's claims against the source material *before* unmasking (`council --reveal <run_id>` if you used `--blind`): models can share mistakes, and consensus is not proof.
+- **Standard Q&A / Peer Review (`--mode qa`):**
+  - Lead with the **Synthesized Answer** and the **Anonymized Key** (`Response A = ...`, etc., from `label_map` / `--reveal`), using real model names when summarizing disagreements.
+  - Let the user inspect individual model answers (clearly labeled sections or collapsible `<details>` blocks with latency/status) and link to the saved `report.md` and `report.html` files.
+- **Challenge Mode (`--mode challenge`):**
+  - Do *not* invent a Chairman synthesis if none was run; lead with the **verified objections** grouped by your recorded verdict (`confirmed`, `unresolved`, `refuted` / `not_actionable`), citing evidence and which model raised each objection (after `--resolve` and `--reveal`), plus any `context_requests` and failures.
+  - Link to `report.html` (Challenge Ledger tab) and `report.md`.
 - Flag where the council contradicts something the user already decided; do not act on its advice without their go-ahead.
-- Report the OpenRouter cost (sum of `cost_usd`; local CLIs run on the user's subscriptions).
+- Report the OpenRouter cost (from `--reveal` or sum of `cost_usd`; local CLIs run on the user's subscriptions).
 
 ## Utility Commands
 

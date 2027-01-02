@@ -1889,7 +1889,7 @@ def redact_for_blind(
                 error="",
                 elapsed_sec=r.elapsed_sec,
                 cli_model="hidden",
-                cost_usd=r.cost_usd,
+                cost_usd=None,
             )
         )
     failed_idx = 0
@@ -1907,7 +1907,7 @@ def redact_for_blind(
                     error="Reviewer failed (identity hidden; run `council --reveal` to inspect)",
                     elapsed_sec=r.elapsed_sec,
                     cli_model="hidden",
-                    cost_usd=r.cost_usd,
+                    cost_usd=None,
                 )
             )
 
@@ -1926,7 +1926,7 @@ def redact_for_blind(
                 error="" if pr.ok else "Peer review failed (identity hidden; run `council --reveal` to inspect)",
                 elapsed_sec=pr.elapsed_sec,
                 cli_model="hidden",
-                cost_usd=pr.cost_usd,
+                cost_usd=None,
             )
         )
 
@@ -1941,7 +1941,7 @@ def redact_for_blind(
             error="" if synthesis.ok else "Synthesis failed (identity hidden; run `council --reveal` to inspect)",
             elapsed_sec=synthesis.elapsed_sec,
             cli_model="hidden",
-            cost_usd=synthesis.cost_usd,
+            cost_usd=None,
         )
 
     raw_files = payload.get("files") if isinstance(payload.get("files"), dict) else {}
@@ -2310,7 +2310,7 @@ def main(argv: list[str] | None = None) -> None:
                 cost_note = f", ${res.cost_usd:.4f}" if res.cost_usd is not None else ""
                 if args.blind:
                     state = "OK" if res.ok else "ERROR (hidden)"
-                    eprint(f"  - Reviewer {done_s1}/{len(models)}: {state} ({res.elapsed_sec:.1f}s{cost_note})")
+                    eprint(f"  - Reviewer {done_s1}/{len(models)}: {state} ({res.elapsed_sec:.1f}s)")
                 else:
                     state = "OK" if res.ok else f"ERROR: {res.error[:100]}"
                     eprint(f"  - {res.display_name}: {state} ({res.elapsed_sec:.1f}s{cost_note})")
@@ -2371,7 +2371,7 @@ def main(argv: list[str] | None = None) -> None:
                     cost_note = f", ${pr.cost_usd:.4f}" if pr.cost_usd is not None else ""
                     if args.blind:
                         state = "OK" if pr.ok else "ERROR (hidden)"
-                        eprint(f"  - Peer review {done_s2}/{len(ok_results)}: {state} ({pr.elapsed_sec:.1f}s{cost_note})")
+                        eprint(f"  - Peer review {done_s2}/{len(ok_results)}: {state} ({pr.elapsed_sec:.1f}s)")
                     else:
                         state = "OK" if pr.ok else f"ERROR: {pr.error[:100]}"
                         eprint(f"  - Peer review by {pr.display_name}: {state} ({pr.elapsed_sec:.1f}s{cost_note})")
@@ -2411,7 +2411,7 @@ def main(argv: list[str] | None = None) -> None:
             s_cost = f", ${synthesis_res.cost_usd:.4f}" if synthesis_res.cost_usd is not None else ""
             if args.blind:
                 state = "OK" if synthesis_res.ok else "ERROR (hidden)"
-                eprint(f"  - Synthesis (Chairman): {state} ({synthesis_res.elapsed_sec:.1f}s{s_cost})")
+                eprint(f"  - Synthesis (Chairman): {state} ({synthesis_res.elapsed_sec:.1f}s)")
             else:
                 state = "OK" if synthesis_res.ok else f"ERROR: {synthesis_res.error[:100]}"
                 eprint(f"  - Synthesis ({synthesis_res.display_name}): {state} ({synthesis_res.elapsed_sec:.1f}s{s_cost})")

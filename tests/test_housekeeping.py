@@ -437,13 +437,15 @@ class BlindRevealTests(unittest.TestCase):
             stderr_buf = io.StringIO()
             with (
                 mock.patch.object(council, "find_bin", side_effect=fake_find_bin),
+                mock.patch.object(council, "get_openrouter_key", return_value="sk-or-test"),
+                mock.patch.object(council, "run_openrouter", return_value=("Third independent point.", 0.0123)),
                 mock.patch.object(council, "DEFAULT_RUNS_DIR", runs_dir),
                 mock.patch.object(sys, "stdout", stdout_buf),
                 mock.patch.object(sys, "stderr", stderr_buf),
             ):
                 council.main([
                     "--blind",
-                    "--models", "agy,claude",
+                    "--models", "agy,claude,deepseek",
                     "--synthesizer", "claude",
                     "--seed", "42",
                     "--format", "json",
@@ -453,7 +455,7 @@ class BlindRevealTests(unittest.TestCase):
 
             stdout_text = stdout_buf.getvalue()
             stderr_text = stderr_buf.getvalue()
-            for forbidden in ("agy", "claude", "Gemini", "Claude"):
+            for forbidden in ("agy", "claude", "deepseek", "Gemini", "Claude", "DeepSeek", "$", "0.0123"):
                 self.assertNotIn(forbidden, stdout_text, f"leaked {forbidden!r} in blind stdout")
                 self.assertNotIn(forbidden, stderr_text, f"leaked {forbidden!r} in blind stderr")
 
@@ -461,14 +463,17 @@ class BlindRevealTests(unittest.TestCase):
             self.assertTrue(blind_json["blind"])
             self.assertEqual(blind_json["label_map"], {})
             self.assertEqual(blind_json["synthesizer"], "chairman")
-            self.assertEqual([r["label"] for r in blind_json["stage1"]], ["Response A", "Response B"])
+            self.assertEqual([r["label"] for r in blind_json["stage1"]], ["Response A", "Response B", "Response C"])
+            self.assertTrue(all(r["cost_usd"] is None for r in blind_json["stage1"]))
             self.assertEqual(blind_json["synthesis"]["display_name"], "Chairman")
+            self.assertIsNone(blind_json["synthesis"]["cost_usd"])
             self.assertNotIn("agy", blind_json["files"])
             self.assertNotIn("claude", blind_json["files"])
+            self.assertNotIn("deepseek", blind_json["files"])
 
             # Saved run.json on disk retains the true mapping for --reveal
             saved_run = json.loads((out_dir / "run.json").read_text(encoding="utf-8"))
-            self.assertEqual(set(saved_run["label_map"].values()), {"agy", "claude"})
+            self.assertEqual(set(saved_run["label_map"].values()), {"agy", "claude", "deepseek"})
 
             # Now test --reveal in both json and markdown formats
             rev_json_buf = io.StringIO()
@@ -480,6 +485,7 @@ class BlindRevealTests(unittest.TestCase):
             rev_data = json.loads(rev_json_buf.getvalue())
             self.assertEqual(rev_data["label_map"], saved_run["label_map"])
             self.assertEqual(rev_data["synthesizer"], "claude")
+            self.assertAlmostEqual(rev_data["total_openrouter_cost_usd"], 0.0123, places=4)
 
             rev_md_buf = io.StringIO()
             with (
