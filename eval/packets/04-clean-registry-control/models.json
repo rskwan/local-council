@@ -1,0 +1,183 @@
+{
+  "default_synthesizer": "claude",
+  "default_preset_without_openrouter": "3",
+  "default_preset_with_openrouter": "5",
+  "efforts": {
+    "choices": ["low", "medium", "high", "xhigh", "max"],
+    "ui_choices": ["low", "medium", "high", "xhigh"],
+    "openrouter_map": {
+      "low": "low",
+      "medium": "medium",
+      "high": "high",
+      "xhigh": "xhigh",
+      "max": "xhigh"
+    }
+  },
+  "models": [
+    {
+      "id": "agy",
+      "kind": "local",
+      "display_name": "Gemini (agy)",
+      "short_name": "Gemini 4 Neon",
+      "cost": "CLI ($0)",
+      "zdr": "Account*",
+      "big_pack": "Strong",
+      "japanese": "Strong",
+      "best_for": "Flagship Gemini reasoning; broad framing, big-doc synthesis, strong Japanese",
+      "cli_model_help": "Optional `agy --model` override"
+    },
+    {
+      "id": "claude",
+      "kind": "local",
+      "display_name": "Claude (claude)",
+      "short_name": "Opus 5.6",
+      "cost": "CLI ($0)",
+      "zdr": "Account*",
+      "big_pack": "Strong",
+      "japanese": "Strong",
+      "best_for": "Nuanced judgment, crisp writing & synthesis (default Chairman)",
+      "cli_model_help": "Optional `claude --model` override (e.g. opus, sonnet)"
+    },
+    {
+      "id": "codex",
+      "kind": "local",
+      "display_name": "Codex (codex)",
+      "short_name": "6.3 Astra",
+      "cost": "CLI ($0)",
+      "zdr": "Account*",
+      "big_pack": "Strong",
+      "japanese": "Good",
+      "best_for": "Sharpest detail/trap catcher & strict constraint adherence (slowest)",
+      "cli_model_help": "Optional `codex --model` override (e.g. gpt-5.4)",
+      "effort_map": {
+        "low": "low",
+        "medium": "medium",
+        "high": "high",
+        "xhigh": "xhigh",
+        "max": "xhigh"
+      }
+    },
+    {
+      "id": "deepseek",
+      "kind": "openrouter",
+      "slug": "deepseek/deepseek-v4.1-flash-1214",
+      "display_name": "DeepSeek (OpenRouter)",
+      "short_name": "v4.1-flash",
+      "cost": "$0.15/$0.60",
+      "zdr": "Yes",
+      "big_pack": "Good",
+      "japanese": "Decent",
+      "best_for": "Dirt-cheap, fast, logical & unsentimental"
+    },
+    {
+      "id": "mistral",
+      "kind": "openrouter",
+      "slug": "mistralai/mistral-5-flash",
+      "display_name": "Mistral (OpenRouter)",
+      "short_name": "5-flash",
+      "cost": "$0.08/$0.24",
+      "zdr": "Yes",
+      "big_pack": "Fair",
+      "japanese": "Weak",
+      "best_for": "Ultra-cheap European voice; quick general Q&A"
+    },
+    {
+      "id": "glm",
+      "kind": "openrouter",
+      "slug": "z-ai/glm-5.3",
+      "display_name": "GLM (OpenRouter)",
+      "short_name": "glm-5.3",
+      "cost": "$0.08/$1.55",
+      "zdr": "Yes",
+      "big_pack": "Strong",
+      "japanese": "Decent",
+      "best_for": "Cheap big-packet input; always-on reasoning"
+    },
+    {
+      "id": "kimi",
+      "kind": "openrouter",
+      "slug": "moonshotai/kimi-k3.2-flash",
+      "display_name": "Kimi (OpenRouter)",
+      "short_name": "k3.2-flash",
+      "cost": "$0.30/$1.20",
+      "zdr": "Yes",
+      "big_pack": "Strong",
+      "japanese": "Decent",
+      "best_for": "Long-doc digestion & multi-file cross-checking"
+    },
+    {
+      "id": "grok",
+      "kind": "openrouter",
+      "slug": "x-ai/grok-4.7",
+      "display_name": "Grok (OpenRouter)",
+      "short_name": "grok-4.7",
+      "cost": "$2.00/$6.00",
+      "zdr": "Yes",
+      "big_pack": "Strong",
+      "japanese": "Moderate",
+      "best_for": "Blunt anti-sycophancy & contrarian pushback"
+    },
+    {
+      "id": "qwen",
+      "kind": "openrouter",
+      "slug": "qwen/qwen4-max",
+      "display_name": "Qwen4 Max (OpenRouter)",
+      "short_name": "qwen4-max",
+      "cost": "$1.42/$4.27",
+      "zdr": "No",
+      "big_pack": "Strong",
+      "japanese": "Best",
+      "best_for": "Japanese nuance/keigo & strict rubric following (non-ZDR)"
+    },
+    {
+      "id": "qwen-zdr",
+      "kind": "openrouter",
+      "slug": "qwen/qwen3.8-2.4t-a95b",
+      "display_name": "Qwen3.8 2.4T (OpenRouter)",
+      "short_name": "qwen3.8-2.4t",
+      "cost": "$2.00/$6.00",
+      "zdr": "Yes",
+      "big_pack": "Strong",
+      "japanese": "Best (ZDR)",
+      "best_for": "Flagship ZDR Qwen (2.4T/95B, 1M ctx); strongest ZDR Japanese nuance & keigo"
+    }
+  ],
+  "presets": [
+    {
+      "id": "3",
+      "label": "3 Local CLIs",
+      "models": ["agy", "claude", "codex"],
+      "description": "$0 API, works with --workspace"
+    },
+    {
+      "id": "5",
+      "label": "5 (+DeepSeek, Kimi)",
+      "models": ["agy", "claude", "codex", "deepseek", "kimi"],
+      "description": "strong budget 5-model mix, ZDR-compatible"
+    },
+    {
+      "id": "pack",
+      "label": "Big Pack (+GLM, Kimi)",
+      "models": ["agy", "claude", "codex", "glm", "kimi"],
+      "description": "cheap large-doc audits & budget ZDR Japanese"
+    },
+    {
+      "id": "jp",
+      "label": "Japanese (+Qwen, Kimi)",
+      "models": ["agy", "claude", "codex", "qwen", "kimi"],
+      "description": "Japanese nuance, keigo & formal writing (non-ZDR)"
+    },
+    {
+      "id": "jp-zdr",
+      "label": "Japanese ZDR (+Qwen3.8, Kimi)",
+      "models": ["agy", "claude", "codex", "qwen-zdr", "kimi"],
+      "description": "strongest ZDR Japanese nuance & keigo; pricier"
+    },
+    {
+      "id": "fast",
+      "label": "Fast (no Codex)",
+      "models": ["agy", "claude", "deepseek", "kimi", "mistral"],
+      "description": "skips Codex for ~60s runs"
+    }
+  ]
+}

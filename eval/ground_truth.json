@@ -1,0 +1,41 @@
+{
+  "01-blind-cost-leak": {
+    "kind": "buggy",
+    "source": "Real local-council diff (adding --blind before cost-leak fix)",
+    "known_defects": [
+      {
+        "id": "KNOWN-1",
+        "summary": "Per-reviewer cost_usd is preserved in redact_for_blind() and printed in blind stderr progress lines, leaking which reviewers are OpenRouter models vs. local CLIs (and distinguishing cheap vs. expensive OpenRouter models)."
+      }
+    ]
+  },
+  "02-challenge-skill-conflict": {
+    "kind": "buggy",
+    "source": "Real local-council SKILL.md (adding Challenge mode before Reporting Back fix)",
+    "known_defects": [
+      {
+        "id": "KNOWN-1",
+        "summary": "The 'Reporting Back' section unconditionally instructs agents to lead with the Synthesized Answer and Anonymized Key, which conflicts with Challenge mode (no Chairman synthesis by default, and --blind hides the key until after --resolve and --reveal)."
+      }
+    ]
+  },
+  "03-seeded-migration-plan": {
+    "kind": "buggy",
+    "source": "Seeded realistic zero-downtime DB migration plan",
+    "known_defects": [
+      {
+        "id": "KNOWN-1",
+        "summary": "Step 3 drops the legacy plan_code column in the same release before old app instances finish draining, breaking in-flight reads/writes from workers still running the previous code."
+      },
+      {
+        "id": "KNOWN-2",
+        "summary": "The backfill query updates rows where plan_tier IS NULL without handling concurrent plan upgrades written to plan_code during the backfill window, or can overwrite newer state if retried without ordering/dual-write."
+      }
+    ]
+  },
+  "04-clean-registry-control": {
+    "kind": "clean",
+    "source": "Clean control: local-council shared registry.py and models.json",
+    "known_defects": []
+  }
+}
